@@ -107,7 +107,7 @@ fn init_creates_all_files_and_preserves_existing() {
     let out = run(root, &["init", "--format", "json"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
-    assert_eq!(json["created"].as_array().unwrap().len(), 5);
+    assert_eq!(json["created"].as_array().unwrap().len(), 12);
     let created: Vec<String> = json["created"]
         .as_array()
         .unwrap()
@@ -119,6 +119,13 @@ fn init_creates_all_files_and_preserves_existing() {
     assert!(created.contains(&".repoctl/baseline.json".to_string()));
     assert!(created.contains(&"docs/invariants.md".to_string()));
     assert!(created.contains(&"AGENTS.md".to_string()));
+    assert!(created.contains(&".agents/Skill.md".to_string()));
+    assert!(created.contains(&".github/ISSUE_TEMPLATE/config.yml".to_string()));
+    assert!(created.contains(&".github/ISSUE_TEMPLATE/bug_report.md".to_string()));
+    assert!(created.contains(&".github/ISSUE_TEMPLATE/feature_request.md".to_string()));
+    assert!(created.contains(&".github/CODEOWNERS".to_string()));
+    assert!(created.contains(&"PULL_REQUEST_TEMPLATE.md".to_string()));
+    assert!(created.contains(&".github/SECURITY.md".to_string()));
     assert!(root.join(".repoctl/config.yaml").is_file());
     assert!(root.join(".repoctl/policies.yaml").is_file());
     assert!(root.join(".repoctl/baseline.json").is_file());

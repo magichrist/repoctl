@@ -1,9 +1,9 @@
 //! `repoctl init` — initialize a repository for repoctl management.
 //!
 //! Detects languages and tooling from the current directory tree, then writes
-//! `.repoctl/config.yaml`, `.repoctl/policies.yaml`, `.repoctl/baseline.json`,
-//! `docs/invariants.md`, and `AGENTS.md`. Existing files are preserved unless
-//! `--force` is given.
+//! `.repoctl/`, `docs/invariants.md`, `AGENTS.md`, `.agents/Skill.md`, and
+//! `.github/` CI/issue/PR/security templates. Existing files are preserved
+//! unless `--force` is given. Requires a Git repository.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -13,7 +13,7 @@ use crate::config::schema::{
     default_excludes, AutoOrPaths, Config, DetectionConfig, LanguagesSetting, PathsConfig,
     Policies, ToolSelection,
 };
-use crate::error::{Result, EXIT_OK};
+use crate::error::{EXIT_OK, Result};
 use crate::model::{Language, OutputFormat};
 use crate::project;
 
@@ -96,7 +96,7 @@ fn write_config_yaml(root: &Path, detected: &[Language]) -> Result<String> {
     let yaml = serde_yaml::to_string(&config)
         .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?;
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, yaml)?;
+    std::fs::write(path, yaml)?;
     Ok(".repoctl/config.yaml".to_string())
 }
 
@@ -111,7 +111,7 @@ fn write_policies_yaml(root: &Path, detected: &[Language]) -> Result<String> {
     let yaml = serde_yaml::to_string(&policies)
         .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?;
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, yaml)?;
+    std::fs::write(path, yaml)?;
     Ok(".repoctl/policies.yaml".to_string())
 }
 
@@ -125,7 +125,7 @@ fn write_baseline_json(root: &Path) -> Result<String> {
     }))
     .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?;
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, format!("{baseline}\n"))?;
+    std::fs::write(path, format!("{baseline}\n"))?;
     Ok(".repoctl/baseline.json".to_string())
 }
 
@@ -139,12 +139,9 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push("Status: normative".to_string());
     lines.push("".to_string());
     lines.push(
-        "Enforce rules with types, `src/cli/`, `src/commands/`, `src/policy/`, and CI diff"
-            .to_string(),
+        "Enforce rules with types, `src/cli/`, `src/commands/`, `src/policy/`, and CI diff".to_string(),
     );
-    lines.push(
-        "ratchets first; keep prose here to locate owners or guide review judgment.".to_string(),
-    );
+    lines.push("ratchets first; keep prose here to locate owners or guide review judgment.".to_string());
     lines.push("".to_string());
     lines.push("## Where each rule lives".to_string());
     lines.push("".to_string());
@@ -176,12 +173,13 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push(
         "| Project scanning, language detection | `src/project/` | `scan()`, `detect_languages()`, `detect_packages()` |".to_string(),
     );
-    lines.push("| Error classes, diagnostics, exit codes | `src/error.rs` | `RepoctlError`, `Diagnostic`, `EXIT_*` |".to_string());
+    lines.push(
+        "| Error classes, diagnostics, exit codes | `src/error.rs` | `RepoctlError`, `Diagnostic`, `EXIT_*` |".to_string(),
+    );
     lines.push("| Canonical shared models | `src/model.rs` | `Project`, `Language`, `Task`, `Tool`, `Diagnostic` |".to_string());
     lines.push("".to_string());
     lines.push("## Core invariants".to_string());
     lines.push("".to_string());
-
     lines.push("- **Stop instead of hacking.** Never duplicate, mirror, or stack".to_string());
     lines.push(
         "  workarounds around another module's analysis, parser, table, resolver,".to_string(),
@@ -194,32 +192,30 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push(
         "  or `pub` types to `pub` for cross-file helpers (prefer free `pub fn`s;".to_string(),
     );
-    lines.push("  `pub fn Type::method` on a `pub` type only for dot syntax). Keep".to_string());
+    lines.push(
+        "  `pub fn Type::method` on a `pub` type only for dot syntax). Keep".to_string(),
+    );
     lines.push("  test-only helpers/oracles in `*_tests.rs`.".to_string());
     lines.push("- **Passive, read-only checks.** `detect`, `inspect`, `doctor`,".to_string());
     lines.push(
         "  `check`, and `verify` must never mutate project files; only `--version`".to_string(),
     );
     lines.push("  probes are used for tool discovery.".to_string());
-    lines.push(
-        "- **Argument arrays only.** Subprocesses use `Command::new(...).args(...)`;".to_string(),
-    );
+    lines.push("- **Argument arrays only.** Subprocesses use `Command::new(...).args(...)`;".to_string());
     lines.push("  never shell-interpolated command strings.".to_string());
+    lines.push("- **Missing required tools fail.** A required executable that is not on".to_string());
+    lines.push("  PATH is a failure (`ErrorClass::MissingTool`, exit 3); optional missing".to_string());
     lines.push(
-        "- **Missing required tools fail.** A required executable that is not on".to_string(),
+        "  tools are reported as skipped with a reason, never as passed.".to_string(),
     );
-    lines.push(
-        "  PATH is a failure (`ErrorClass::MissingTool`, exit 3); optional missing".to_string(),
-    );
-    lines.push("  tools are reported as skipped with a reason, never as passed.".to_string());
     lines.push("- **No silent baseline mutation.** Baseline refresh is explicit and".to_string());
     lines.push(
         "  reviewable; agents cannot bypass failing checks by editing baselines.".to_string(),
     );
+    lines.push("- **No new bespoke caches or hand-rolled keys.** Outside the digest/store".to_string());
     lines.push(
-        "- **No new bespoke caches or hand-rolled keys.** Outside the digest/store".to_string(),
+        "  owners below, add no persistent cache, sidecar, `*_DOMAIN` const,".to_string(),
     );
-    lines.push("  owners below, add no persistent cache, sidecar, `*_DOMAIN` const,".to_string());
     lines.push("  raw hash derive, or custom key-framing helper for compiler caching.".to_string());
     lines.push("".to_string());
     lines.push("## Canonical owners".to_string());
@@ -252,7 +248,9 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push(
         "| Project scanning, language detection | `src/project/` | `scan()`, `detect_languages()`, `detect_packages()` |".to_string(),
     );
-    lines.push("| Error classes, diagnostics, exit codes | `src/error.rs` | `RepoctlError`, `Diagnostic`, `EXIT_*` |".to_string());
+    lines.push(
+        "| Error classes, diagnostics, exit codes | `src/error.rs` | `RepoctlError`, `Diagnostic`, `EXIT_*` |".to_string(),
+    );
     lines.push("| Canonical shared models | `src/model.rs` | `Project`, `Language`, `Task`, `Tool`, `Diagnostic` |".to_string());
     lines.push("".to_string());
     lines.push("## PR review checklist".to_string());
@@ -264,13 +262,12 @@ fn write_invariants_md(root: &Path) -> Result<String> {
         "to `cargo fmt`, `cargo clippy`, and CI ratchets (not line-count rules).".to_string(),
     );
     lines.push("".to_string());
+    lines.push("1. **New cache/domain?** Reuses `Stage<R>`, `store_v2`, or an existing pruned".to_string());
     lines.push(
-        "1. **New cache/domain?** Reuses `Stage<R>`, `store_v2`, or an existing pruned".to_string(),
+        "   cache (no new sidecar or `*_DOMAIN`)?".to_string(),
     );
-    lines.push("   cache (no new sidecar or `*_DOMAIN`)?".to_string());
     lines.push("2. **New hash/key?** Uses the digest/envelope owner; full 256-bit,".to_string());
-    lines
-        .push("   framed, tagged, order-honest, `stat`-free, non-zero; version bumped".to_string());
+    lines.push("   framed, tagged, order-honest, `stat`-free, non-zero; version bumped".to_string());
     lines.push("   on input changes?".to_string());
     lines.push("3. **Duplicate or workaround?** Reuses/extends the canonical owner".to_string());
     lines.push(
@@ -280,18 +277,22 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push(
         "   `pub` widening, or compat shims; old path deleted with its last caller),".to_string(),
     );
-    lines.push("   matches style, honest `needs`/`fails`/`///` comments?".to_string());
+    lines.push(
+        "   matches style, honest `needs`/`fails`/`///` comments?".to_string(),
+    );
     lines.push("5. **New env var/flag/bypass?** Justified (no hidden bypass or".to_string());
     lines.push("   unimplemented `--help` flag), via `src/config/`, in clap schema?".to_string());
+    lines.push("6. **Correctness, proof, rent?** Zero soundness bugs or in-diff defects;".to_string());
     lines.push(
-        "6. **Correctness, proof, rent?** Zero soundness bugs or in-diff defects;".to_string(),
+        "   complexity pays rent; tests cover it; non-trivial `perf` shows a".to_string(),
     );
-    lines.push("   complexity pays rent; tests cover it; non-trivial `perf` shows a".to_string());
-    lines.push("   measured before/after win?".to_string());
+    lines.push(
+        "   measured before/after win?".to_string(),
+    );
     lines.push("".to_string());
 
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, lines.join("\n"))?;
+    std::fs::write(path, lines.join("\n"))?;
     Ok("docs/invariants.md".to_string())
 }
 
@@ -308,127 +309,40 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     let mut lines: Vec<String> = Vec::new();
     lines.push("# Agent Instructions".to_string());
     lines.push("".to_string());
-    lines.push(format!("Detected languages: {langs_list}").to_string());
+    lines.push(format!("Languages: {langs_list}"));
     lines.push("".to_string());
     lines.push("## Before changing code".to_string());
-    lines.push("1. Run repoctl agent and read this file plus docs/ownership.yaml and".to_string());
-    lines.push("   docs/invariants.md.".to_string());
+    lines.push("1. Run `repoctl agent` and read this file plus `docs/ownership.yaml` and".to_string());
+    lines.push("   `docs/invariants.md`.".to_string());
     lines.push("2. Identify affected modules and propose a concise plan.".to_string());
     lines.push("".to_string());
     lines.push("## During implementation".to_string());
     lines.push("- Modify the canonical owner; avoid duplicate implementations.".to_string());
-    lines.push("- Add/update tests in tests/ for behavior changes.".to_string());
+    lines.push("- Add/update tests in `tests/` for behavior changes.".to_string());
     lines.push("- Do not weaken policies or edit baseline files to make checks pass.".to_string());
-    lines.push(
-        "- Never silently skip missing required tools; report skipped checks honestly.".to_string(),
-    );
+    lines.push("- Never silently skip missing required tools; report skipped checks honestly.".to_string());
     lines.push("".to_string());
     lines.push("## Before completion".to_string());
-    lines
-        .push("1. Run focused tests (repoctl test --all or your repo's test command).".to_string());
-    lines.push("2. Run repoctl check and repoctl commit-gate -m <message>.".to_string());
+    lines.push("1. Run focused tests (`repoctl test --all` or your repo's test command).".to_string());
+    lines.push("2. Run `repoctl check` and `repoctl commit-gate -m <message>`.".to_string());
     lines.push("3. Inspect the complete Git diff.".to_string());
-    lines.push(
-        "4. Report changed files, checks/results, skipped checks, and remaining risks.".to_string(),
-    );
+    lines.push("4. Report changed files, checks/results, skipped checks, and remaining risks.".to_string());
     lines.push("".to_string());
-    lines.push("For broad or release-impacting changes, run repoctl verify.".to_string());
+    lines.push("For broad or release-impacting changes, run `repoctl verify`.".to_string());
     lines.push("".to_string());
     lines.push("---".to_string());
     lines.push("".to_string());
-    lines.push("## Commit message format".to_string());
-    lines.push("".to_string());
-    lines.push("Use conventional commits:".to_string());
-    lines.push("".to_string());
-    lines.push("type(scope): subject".to_string());
-    lines.push("".to_string());
-    lines.push("- type: one of feat, fix, docs, style, refactor, perf,".to_string());
-    lines.push("  test, build, ci, chore, revert.".to_string());
-    lines.push("- scope: the affected area.".to_string());
-    lines.push("- subject: imperative mood, max 72 characters, no trailing period.".to_string());
-    lines
-        .push("- Body (optional): one blank line after the subject, then explain what".to_string());
-    lines.push("  changed and why.".to_string());
-    lines.push("".to_string());
-    lines.push("Examples:".to_string());
-    lines.push("feat(cli): add --changed flag to test command".to_string());
-    lines.push("fix(policy): resolve lifetime bug in brace matcher".to_string());
-    lines.push("docs(agents): document PR checklist and commit format".to_string());
-    lines.push("".to_string());
-    lines.push("## Pull request message format".to_string());
-    lines.push("".to_string());
-    lines.push("Use the same conventional-commit style as the title:".to_string());
-    lines.push("".to_string());
-    lines.push("type(scope): subject".to_string());
-    lines.push("".to_string());
-    lines.push("Follow the title with a blank line and a description covering:".to_string());
-    lines.push("- What the PR changes.".to_string());
-    lines.push("- Why it changes it.".to_string());
-    lines.push(
-        "- How it was tested (repoctl test, repoctl check, repoctl commit-gate).".to_string(),
-    );
-    lines.push("- Any linked issue.".to_string());
-    lines.push("".to_string());
-    lines.push("Example PR title:".to_string());
-    lines.push("feat(gates): honor workflow task ordering".to_string());
-    lines.push("".to_string());
-    lines.push("Example PR body:".to_string());
-    lines.push("Honor the optional custom task order in verification gates so teams".to_string());
-    lines.push("can define their own gate sequences.".to_string());
-    lines.push("".to_string());
-    lines.push("- Reorders tasks by workflow name before topological sort.".to_string());
-    lines.push("- Unknown workflow names fall back to built-in defaults.".to_string());
-    lines.push("- Added tests covering order, cycle detection, and fallback.".to_string());
-    lines.push("".to_string());
-    lines.push("Fixes #12".to_string());
-    lines.push("".to_string());
     lines.push("## GitHub issues".to_string());
+    lines.push("1. Search existing issues; link if one matches.".to_string());
+    lines.push("2. If none: title = conventional-commit summary; body = what/why/how tested/linked issue(s).".to_string());
+    lines.push("3. Tags: related issue numbers, or leave empty if none. Publish the issue.".to_string());
     lines.push("".to_string());
-    lines.push("1. Search existing issues for the repo; if one matches, link it.".to_string());
-    lines.push("2. If none exists, open one with:".to_string());
-    lines.push("   - Title: conventional-commit style summary".to_string());
-    lines.push("   - Body: what, why, how tested, linked issue(s)".to_string());
-    lines.push("   - Tags: related issue numbers, or leave empty if none".to_string());
-    lines.push("3. Publish the issue.".to_string());
-    lines.push("".to_string());
-    lines.push("## PR checklist".to_string());
-    lines.push("".to_string());
-    lines.push("Before opening a pull request, confirm every item:".to_string());
-    lines.push("".to_string());
-    lines.push("- [ ] Branch is based on the latest default branch.".to_string());
-    lines.push("- [ ] Commit messages follow type(scope): subject format.".to_string());
-    lines.push(
-        "- [ ] Test suite passes (repoctl test --all or your repo's test command).".to_string(),
-    );
-    lines.push("- [ ] repoctl check passes on the changed code.".to_string());
-    lines.push("- [ ] repoctl commit-gate -m <message> passes.".to_string());
-    lines.push("- [ ] Policies / baseline were not weakened to make checks pass.".to_string());
-    lines.push("- [ ] Tests were added or updated for the behavior change.".to_string());
-    lines.push("- [ ] Complete Git diff was inspected.".to_string());
-    lines.push("- [ ] PR title and body follow the format above.".to_string());
-    lines.push("".to_string());
-    lines.push("## How to create a pull request".to_string());
-    lines.push("".to_string());
-    lines.push("1. `git checkout main && git pull && git checkout -b feat/your-name`".to_string());
-    lines.push("2. Implement, then `git add -A && git commit -m feat(scope): subject`".to_string());
-    lines.push("3. `git push origin feat/your-name`".to_string());
-    lines.push(
-        "4. Open a PR against the default branch; fill title/body per the format above."
-            .to_string(),
-    );
-    lines.push("5. Complete the PR checklist and request review.".to_string());
-    lines.push("".to_string());
-    lines.push("## How to pull / update a branch".to_string());
-    lines.push("".to_string());
-    lines.push("1. `git checkout main && git pull`".to_string());
-    lines.push(
-        "2. `git checkout feat/your-name && git merge main` (or `git rebase main`)".to_string(),
-    );
-    lines.push("3. Resolve conflicts, re-run tests, push again.".to_string());
+    lines.push("Never mutate `.repoctl/` or `baseline.json` directly; use `--refresh`".to_string());
+    lines.push("to rebuild the baseline. Never silently skip missing required tools.".to_string());
     lines.push("".to_string());
 
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, lines.join("\n"))?;
+    std::fs::write(path, lines.join("\n"))?;
     Ok("AGENTS.md".to_string())
 }
 
@@ -478,11 +392,389 @@ fn write_agents_skill_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("".to_string());
 
     std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, lines.join("\n"))?;
+    std::fs::write(path, lines.join("\n"))?;
     Ok(".agents/Skill.md".to_string())
 }
 
+/// Generate `.github/ISSUE_TEMPLATE/config.yml`.
+fn write_issue_config_yml() -> Result<String> {
+    let path = Path::new(".github/ISSUE_TEMPLATE/config.yml");
+    let content = "blank_issues_enabled: false\ncontact_links:\n  - name: GitHub Discussions\n    url: https://github.com/org/repo/discussions\n    about: Please ask and answer questions here.\n";
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/ISSUE_TEMPLATE/config.yml".to_string())
+}
+
+/// Generate `.github/ISSUE_TEMPLATE/bug_report.md`.
+fn write_issue_bug_report_md() -> Result<String> {
+    let path = Path::new(".github/ISSUE_TEMPLATE/bug_report.md");
+    let content = "---\nname: Bug report\nabout: Create a report to help us improve\ntitle: '[BUG] '\nlabels: ['bug']\n---\n\n## What happened\n\n## What you expected to happen\n\n## How to reproduce\n\n## Environment\n- OS:\n- Repoctl version:\n";
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/ISSUE_TEMPLATE/bug_report.md".to_string())
+}
+
+/// Generate `.github/ISSUE_TEMPLATE/feature_request.md`.
+fn write_issue_feature_request_md() -> Result<String> {
+    let path = Path::new(".github/ISSUE_TEMPLATE/feature_request.md");
+    let content = "---\nname: Feature request\nabout: Suggest an idea for this project\ntitle: '[FEATURE] '\nlabels: ['enhancement']\n---\n\n## Is your feature request related to a problem? Please describe.\n\n## Describe the solution you'd like\n\n## Describe alternatives you've considered\n";
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/ISSUE_TEMPLATE/feature_request.md".to_string())
+}
+
+/// Generate `.github/CODEOWNERS` using git config user.name.
+fn write_codeowners() -> Result<String> {
+    let path = Path::new(".github/CODEOWNERS");
+    let owner = git_config_user_name().unwrap_or_else(|_| "userNameofGithubAccount".to_string());
+    let content = format!("/.github/ @{}\n", owner);
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/CODEOWNERS".to_string())
+}
+
+/// Read git config user.name.
+fn git_config_user_name() -> Result<String> {
+    let output = std::process::Command::new("git")
+        .args(["config", "user.name"])
+        .output()
+        .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    } else {
+        Err(crate::error::RepoctlError::Internal(
+            "git config user.name not found".to_string(),
+        ))
+    }
+}
+
+/// Generate `PULL_REQUEST_TEMPLATE.md`.
+fn write_pull_request_template_md() -> Result<String> {
+    let path = Path::new("PULL_REQUEST_TEMPLATE.md");
+    let content = "<!-- We're not taking outside pull requests; please open an issue instead. -->\n\n## What and why\n\n<!-- What changed, and the problem it solves. -->\n\nCloses #\n\n## Verification\n\n<!-- Exact commands you ran and their result, e.g. `repoctl check apps/bgrep/` and `repoctl test apps/bgrep/`. -->\n\n```sh\n\n```\n\n## Checklist\n\n- [ ] Focused regression test added (for bug fixes).\n- [ ] `repoctl check`, focused `repoctl test` and `repoctl lint` pass on the code I touched.\n- [ ] No local paths, machine names, secrets or generated files (stores, build outputs, logs) in the diff.\n";
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok("PULL_REQUEST_TEMPLATE.md".to_string())
+}
+
+/// Generate `.github/SECURITY.md`.
+fn write_security_md() -> Result<String> {
+    let path = Path::new(".github/SECURITY.md");
+    let content = "# Security Policy\n\n## Supported Versions\n\n| Version | Supported          |\n|---------|--------------------|\n| 0.1.x   | :white_check_mark: |\n\n## Reporting a Vulnerability\n\nPlease open an issue describing the vulnerability, or email the maintainer directly. Do not disclose publicly until the issue has been triaged.\n";
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/SECURITY.md".to_string())
+}
+
+/// Generate `.github/workflows/ratchet-diff.yml`.
+fn write_ratchet_diff_yml() -> Result<String> {
+    let path = Path::new(".github/workflows/ratchet-diff.yml");
+    let content = r#"name: Ratchet diff
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "std/**"
+      - "compiler/**"
+      - "apps/bdev/**"
+      - "pkg/binfmt/**"
+      - "pkg/core/**"
+      - "pkg/tar/**"
+      - "pkg/verify/**"
+      - "blood-lint.json"
+      - ".github/actions/build-bdev/**"
+      - "tools/build-bdev.sh"
+      - ".github/workflows/ratchet-diff.yml"
+      - ".github/release/lib.sh"
+      - ".github/release/seed.json"
+      - ".github/release/seed.sh"
+  push:
+    branches: [dev]
+    paths:
+      - "std/**"
+      - "compiler/**"
+      - "apps/bdev/**"
+      - "pkg/binfmt/**"
+      - "pkg/core/**"
+      - "pkg/tar/**"
+      - "pkg/verify/**"
+      - "blood-lint.json"
+      - ".github/actions/build-bdev/**"
+      - "tools/build-bdev.sh"
+      - ".github/workflows/ratchet-diff.yml"
+      - ".github/release/lib.sh"
+      - ".github/release/seed.json"
+      - ".github/release/seed.sh"
+  merge_group:
+  workflow_call:
+    inputs:
+      base_ref:
+        description: "Base Git ref to diff against (defaults to the event base commit)"
+        required: false
+        type: string
+        default: ""
+      head_ref:
+        description: "Head Git ref to inspect (defaults to HEAD)"
+        required: false
+        type: string
+        default: ""
+      shadow:
+        description: "Report regressions without failing the job (exit 2 errors still fail)"
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Base Git ref to diff against"
+        required: false
+        type: string
+        default: "origin/dev"
+      shadow:
+        description: "Report regressions without failing the job"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ratchet-diff-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ratchet-diff:
+    name: ratchet-diff (${{ matrix.ratchet }})
+    if: (github.event.repository.private || github.repository == 'anomalyco/blood') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ratchet: std-silent-clone
+            runs_on: ubuntu-latest
+          - ratchet: lint
+            runs_on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Ensure jq is installed
+        run: |
+          set -eu
+          if ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y jq
+          fi
+
+      - name: Build blood-dev from this checkout
+        id: bdev
+        uses: ./.github/actions/build-bdev
+        with:
+          token: ${{ github.token }}
+
+      - name: Run merge-base ratchet diff
+        id: run
+        env:
+          BLOOD_STD_STORE: "0"
+          BDEV: ${{ steps.bdev.outputs.binary }}
+          SEED_BLOOD: ${{ steps.bdev.outputs.seed-blood }}
+          RATCHET: ${{ matrix.ratchet }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
+          INPUT_HEAD_REF: ${{ inputs.head_ref }}
+          INPUT_SHADOW: ${{ inputs.shadow }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          echo "has_report=false" >> "$GITHUB_OUTPUT"
+
+          head="${INPUT_HEAD_REF:-HEAD}"
+          base="$INPUT_BASE_REF"
+          if [ -z "$base" ]; then
+            case "$EVENT_NAME" in
+              pull_request)
+                if [ "$head" = "HEAD" ] \
+                  && [ -n "$PR_HEAD_SHA" ] \
+                  && [ "$(git rev-parse --verify -q HEAD^2 2>/dev/null || true)" = "$PR_HEAD_SHA" ] \
+                  && [ -z "$(git rev-parse --verify -q HEAD^3 2>/dev/null || true)" ] \
+                  && head_p1=$(git rev-parse --verify -q HEAD^1 2>/dev/null); then
+                  base="$head_p1"
+                else
+                  base="$PR_BASE_SHA"
+                fi
+                ;;
+              merge_group) base="$MG_BASE_SHA" ;;
+              push)
+                case "$PUSH_BEFORE" in
+                  ""|0000000000000000000000000000000000000000)
+                    echo "Initial branch creation has no previous commit; skipping ratchet-diff."
+                    printf '### Ratchet diff (%s)\n\nSkipped: initial branch creation (no previous commit).\n' "$RATCHET" >> "$GITHUB_STEP_SUMMARY"
+                    exit 0
+                    ;;
+                  *)
+                    if ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+                      git fetch --no-tags --no-recurse-submodules origin "$PUSH_BEFORE" >/dev/null 2>&1 || true
+                    fi
+                    if ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+                      echo "::error::push before commit is not reachable; refusing to substitute HEAD~1"
+                      exit 2
+                    fi
+                    base="$PUSH_BEFORE"
+                    ;;
+                esac
+                ;;
+              *) base="origin/dev" ;;
+            esac
+          fi
+
+          shadow="${INPUT_SHADOW:-true}"
+          report="$RUNNER_TEMP/ratchet-diff-${RATCHET}.json"
+          case "$RATCHET" in
+            std-silent-clone)
+              args=(ci ratchet-diff --base "$base" --head "$head" --ratchet std-silent-clone --json)
+              ;;
+            lint)
+              args=(
+                ci ratchet-diff
+                --base "$base"
+                --head "$head"
+                --ratchet lint
+                --blood "$SEED_BLOOD"
+                --scope std
+                --scope compiler
+                --scope pkg/core
+                --include-advice
+                --json
+              )
+              ;;
+            *)
+              echo "::error::unsupported ratchet '$RATCHET'"
+              exit 2
+              ;;
+          esac
+          if [ "$shadow" = "true" ]; then
+            args+=(--shadow)
+          fi
+
+          rc=0
+          "$BDEV" "${args[@]}" > "$report" || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            echo "::error::blood-dev ci ratchet-diff failed with exit code $rc"
+            exit "$rc"
+          fi
+
+          jq -se --arg expected_rule "$RATCHET" '
+            def is_nat: type == "number" and . >= 0 and floor == .;
+            length == 1
+            and (.[0] |
+              type == "object"
+              and (.mode == "shadow" or .mode == "enforce")
+              and (.status == "pass" or .status == "shadow-fail" or .status == "fail")
+              and (.report |
+                type == "object"
+                and (.rule == $expected_rule and (.rule | test("^[A-Za-z0-9._-]+$")))
+                and (.base_sha | type == "string" and test("^[0-9a-f]{7,64}$"))
+                and (.changed_files | is_nat)
+                and (.base_total | is_nat)
+                and (.head_total | is_nat)
+                and (.added | is_nat)
+                and (.resolved | is_nat)
+                and (.regressions | type == "array" and all(
+                  type == "object"
+                  and (.file | type == "string")
+                  and (.line | is_nat)
+                  and (.rule | type == "string")
+                  and (.definition | type == "string")
+                  and (.occurrence | is_nat)
+                  and (.message | type == "string")
+                ))
+              )
+            )
+          ' "$report" >/dev/null || {
+            echo "::error::ratchet-diff produced an invalid or incomplete JSON report"
+            exit 2
+          }
+          echo "has_report=true" >> "$GITHUB_OUTPUT"
+
+          mode=$(jq -r '.mode' "$report")
+          status=$(jq -r '.status' "$report")
+          rule=$(jq -r '.report.rule' "$report")
+          base_sha=$(jq -r '.report.base_sha[0:10]' "$report")
+          changed=$(jq -r '.report.changed_files' "$report")
+          base_total=$(jq -r '.report.base_total' "$report")
+          head_total=$(jq -r '.report.head_total' "$report")
+          added=$(jq -r '.report.added' "$report")
+          resolved=$(jq -r '.report.resolved' "$report")
+
+          {
+            printf '### Ratchet diff (%s)\n\n' "$rule"
+            printf '| Mode | Status | Merge base | Changed files | Base -> Head | Added | Resolved |\n'
+            printf '| --- | --- | --- | ---: | ---: | ---: | ---: |\n'
+            printf '| %s | %s | %s | %s | %s -> %s | %s | %s |\n' \
+              "$mode" "$status" "$base_sha" "$changed" "$base_total" "$head_total" "$added" "$resolved"
+            if [ "$added" -gt 0 ]; then
+              printf '\n#### New findings\n\n'
+              jq -r '
+                def clean: gsub("[\\r\\n\\t]+"; " ") | gsub("`"; "'\''") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
+                .report.regressions[]
+                | "- `\(.file | clean):\(.line | clean)` [`\(.rule | clean)`] `\(.definition | clean)` (occurrence \(.occurrence)): \(.message | clean)"
+              ' "$report"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          printf 'ratchet-diff: rule=%s mode=%s status=%s base=%s changed=%s total=%s->%s added=%s resolved=%s\n' \
+            "$rule" "$mode" "$status" "$base_sha" "$changed" "$base_total" "$head_total" "$added" "$resolved"
+
+          if [ "$status" = "shadow-fail" ]; then
+            echo "::warning::ratchet-diff ($rule) shadow-fail: $added new finding(s) vs $base_sha"
+          fi
+
+          exit "$rc"
+
+      - name: Upload ratchet-diff JSON report
+        if: always() && steps.run.outputs.has_report == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ratchet-diff-${{ matrix.ratchet }}
+          path: ${{ runner.temp }}/ratchet-diff-${{ matrix.ratchet }}.json
+          retention-days: 14
+          if-no-files-found: ignore
+"#;
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/workflows/ratchet-diff.yml".to_string())
+}
+
+/// Generate `.github/workflows/ci.yml`.
+fn write_ci_yml() -> Result<String> {
+    let path = Path::new(".github/workflows/ci.yml");
+    let content = "# Generated by repoctl init\nname: CI\n\non:\n  push:\n    branches: [ main ]\n  pull_request:\n    branches: [ main ]\n\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Run repoctl check\n        run: cargo run -- check\n      - name: Run repoctl test\n        run: cargo run -- test\n";
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(path, content)?;
+    Ok(".github/workflows/ci.yml".to_string())
+}
+
 pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Result<i32> {
+    // Require a Git repository before initializing.
+    if !root.join(".git").exists() && !root.join(".git").is_file() {
+        return Err(crate::error::RepoctlError::Configuration(
+            "init requires a Git repository (.git not found in current directory). "
+                .to_string()
+                + "Run 'git init' first.",
+        ));
+    }
+
     // Detect languages and packages from the current directory tree.
     let detect_config = Config {
         version: 1,
@@ -535,6 +827,38 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
             ".agents/Skill.md",
             Box::new(|root, detected| write_agents_skill_md(root, detected)),
         ),
+        (
+            ".github/ISSUE_TEMPLATE/config.yml",
+            Box::new(|_root, _detected| write_issue_config_yml()),
+        ),
+        (
+            ".github/ISSUE_TEMPLATE/bug_report.md",
+            Box::new(|_root, _detected| write_issue_bug_report_md()),
+        ),
+        (
+            ".github/ISSUE_TEMPLATE/feature_request.md",
+            Box::new(|_root, _detected| write_issue_feature_request_md()),
+        ),
+        (
+            ".github/CODEOWNERS",
+            Box::new(|_root, _detected| write_codeowners()),
+        ),
+        (
+            "PULL_REQUEST_TEMPLATE.md",
+            Box::new(|_root, _detected| write_pull_request_template_md()),
+        ),
+        (
+            ".github/SECURITY.md",
+            Box::new(|_root, _detected| write_security_md()),
+        ),
+        (
+            ".github/workflows/ratchet-diff.yml",
+            Box::new(|_root, _detected| write_ratchet_diff_yml()),
+        ),
+        (
+            ".github/workflows/ci.yml",
+            Box::new(|_root, _detected| write_ci_yml()),
+        ),
     ];
 
     // Check for existing files before writing anything.
@@ -575,7 +899,10 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
                     created,
                     conflicts: Vec::new(),
                     preserved: Vec::new(),
-                    detected_languages: detected.iter().map(|l| l.as_str().to_string()).collect(),
+                    detected_languages: detected
+                        .iter()
+                        .map(|l| l.as_str().to_string())
+                        .collect(),
                 })
                 .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?,
                 quiet,
