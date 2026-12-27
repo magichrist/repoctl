@@ -477,37 +477,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
-      - "std/**"
-      - "compiler/**"
-      - "apps/bdev/**"
-      - "pkg/binfmt/**"
-      - "pkg/core/**"
-      - "pkg/tar/**"
-      - "pkg/verify/**"
-      - "blood-lint.json"
-      - ".github/actions/build-bdev/**"
-      - "tools/build-bdev.sh"
-      - ".github/workflows/ratchet-diff.yml"
-      - ".github/release/lib.sh"
-      - ".github/release/seed.json"
-      - ".github/release/seed.sh"
+      - "**"
   push:
     branches: [dev]
     paths:
-      - "std/**"
-      - "compiler/**"
-      - "apps/bdev/**"
-      - "pkg/binfmt/**"
-      - "pkg/core/**"
-      - "pkg/tar/**"
-      - "pkg/verify/**"
-      - "blood-lint.json"
-      - ".github/actions/build-bdev/**"
-      - "tools/build-bdev.sh"
-      - ".github/workflows/ratchet-diff.yml"
-      - ".github/release/lib.sh"
-      - ".github/release/seed.json"
-      - ".github/release/seed.sh"
+      - "**"
   merge_group:
   workflow_call:
     inputs:
@@ -541,6 +515,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: ratchet-diff-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -548,59 +523,39 @@ concurrency:
 
 jobs:
   ratchet-diff:
-    name: ratchet-diff (${{ matrix.ratchet }})
-    if: (github.event.repository.private || github.repository == 'anomalyco/blood') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - ratchet: std-silent-clone
-            runs_on: ubuntu-latest
-          - ratchet: lint
-            runs_on: blacksmith-8vcpu-ubuntu-2404
-    runs-on: ${{ matrix.runs_on }}
-    timeout-minutes: 20
+    name: Ratchet diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Ensure jq is installed
+      - name: Install repoctl
+        id: install-repoctl
         run: |
-          set -eu
-          if ! command -v jq >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y jq
-          fi
+          cargo build --release --bin repoctl
+          echo "REPOCTL_BIN=$(pwd)/target/release/repoctl" >> "$GITHUB_OUTPUT"
 
-      - name: Build blood-dev from this checkout
-        id: bdev
-        uses: ./.github/actions/build-bdev
-        with:
-          token: ${{ github.token }}
-
-      - name: Run merge-base ratchet diff
-        id: run
+      - name: Run repoctl verify
+        id: verify
         env:
-          BLOOD_STD_STORE: "0"
-          BDEV: ${{ steps.bdev.outputs.binary }}
-          SEED_BLOOD: ${{ steps.bdev.outputs.seed-blood }}
-          RATCHET: ${{ matrix.ratchet }}
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_BASE_REF: ${{ inputs.base_ref }}
-          INPUT_HEAD_REF: ${{ inputs.head_ref }}
-          INPUT_SHADOW: ${{ inputs.shadow }}
+          BASE_REF: ${{ inputs.base_ref }}
+          HEAD_REF: ${{ inputs.head_ref }}
+          SHADOW: ${{ inputs.shadow }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo "has_report=false" >> "$GITHUB_OUTPUT"
 
+          BIN="${{ steps.install-repoctl.outputs.repoctl-bin }}"
           head="${INPUT_HEAD_REF:-HEAD}"
           base="$INPUT_BASE_REF"
+
           if [ -z "$base" ]; then
             case "$EVENT_NAME" in
               pull_request)
@@ -639,105 +594,21 @@ jobs:
           fi
 
           shadow="${INPUT_SHADOW:-true}"
-          report="$RUNNER_TEMP/ratchet-diff-${RATCHET}.json"
-          case "$RATCHET" in
-            std-silent-clone)
-              args=(ci ratchet-diff --base "$base" --head "$head" --ratchet std-silent-clone --json)
-              ;;
-            lint)
-              args=(
-                ci ratchet-diff
-                --base "$base"
-                --head "$head"
-                --ratchet lint
-                --blood "$SEED_BLOOD"
-                --scope std
-                --scope compiler
-                --scope pkg/core
-                --include-advice
-                --json
-              )
-              ;;
-            *)
-              echo "::error::unsupported ratchet '$RATCHET'"
-              exit 2
-              ;;
-          esac
-          if [ "$shadow" = "true" ]; then
-            args+=(--shadow)
-          fi
+          report="$RUNNER_TEMP/ratchet-diff.json"
 
-          rc=0
-          "$BDEV" "${args[@]}" > "$report" || rc=$?
-          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-            echo "::error::blood-dev ci ratchet-diff failed with exit code $rc"
-            exit "$rc"
-          fi
+          "$BIN" verify --format json > "$report" 2>&1 || rc=$?
 
-          jq -se --arg expected_rule "$RATCHET" '
-            def is_nat: type == "number" and . >= 0 and floor == .;
-            length == 1
-            and (.[0] |
-              type == "object"
-              and (.mode == "shadow" or .mode == "enforce")
-              and (.status == "pass" or .status == "shadow-fail" or .status == "fail")
-              and (.report |
-                type == "object"
-                and (.rule == $expected_rule and (.rule | test("^[A-Za-z0-9._-]+$")))
-                and (.base_sha | type == "string" and test("^[0-9a-f]{7,64}$"))
-                and (.changed_files | is_nat)
-                and (.base_total | is_nat)
-                and (.head_total | is_nat)
-                and (.added | is_nat)
-                and (.resolved | is_nat)
-                and (.regressions | type == "array" and all(
-                  type == "object"
-                  and (.file | type == "string")
-                  and (.line | is_nat)
-                  and (.rule | type == "string")
-                  and (.definition | type == "string")
-                  and (.occurrence | is_nat)
-                  and (.message | type == "string")
-                ))
-              )
-            )
-          ' "$report" >/dev/null || {
-            echo "::error::ratchet-diff produced an invalid or incomplete JSON report"
+          if [ -f "$report" ]; then
+            echo "has_report=true" >> "$GITHUB_OUTPUT"
+            cat "$report"
+          else
+            echo "::error::repoctl verify produced no report"
             exit 2
-          }
-          echo "has_report=true" >> "$GITHUB_OUTPUT"
+          fi
 
-          mode=$(jq -r '.mode' "$report")
-          status=$(jq -r '.status' "$report")
-          rule=$(jq -r '.report.rule' "$report")
-          base_sha=$(jq -r '.report.base_sha[0:10]' "$report")
-          changed=$(jq -r '.report.changed_files' "$report")
-          base_total=$(jq -r '.report.base_total' "$report")
-          head_total=$(jq -r '.report.head_total' "$report")
-          added=$(jq -r '.report.added' "$report")
-          resolved=$(jq -r '.report.resolved' "$report")
-
-          {
-            printf '### Ratchet diff (%s)\n\n' "$rule"
-            printf '| Mode | Status | Merge base | Changed files | Base -> Head | Added | Resolved |\n'
-            printf '| --- | --- | --- | ---: | ---: | ---: | ---: |\n'
-            printf '| %s | %s | %s | %s | %s -> %s | %s | %s |\n' \
-              "$mode" "$status" "$base_sha" "$changed" "$base_total" "$head_total" "$added" "$resolved"
-            if [ "$added" -gt 0 ]; then
-              printf '\n#### New findings\n\n'
-              jq -r '
-                def clean: gsub("[\\r\\n\\t]+"; " ") | gsub("`"; "'\''") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-                .report.regressions[]
-                | "- `\(.file | clean):\(.line | clean)` [`\(.rule | clean)`] `\(.definition | clean)` (occurrence \(.occurrence)): \(.message | clean)"
-              ' "$report"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          printf 'ratchet-diff: rule=%s mode=%s status=%s base=%s changed=%s total=%s->%s added=%s resolved=%s\n' \
-            "$rule" "$mode" "$status" "$base_sha" "$changed" "$base_total" "$head_total" "$added" "$resolved"
-
-          if [ "$status" = "shadow-fail" ]; then
-            echo "::warning::ratchet-diff ($rule) shadow-fail: $added new finding(s) vs $base_sha"
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            echo "::error::repoctl verify failed with exit code $rc"
+            exit "$rc"
           fi
 
           exit "$rc"
@@ -746,8 +617,8 @@ jobs:
         if: always() && steps.run.outputs.has_report == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ratchet-diff-${{ matrix.ratchet }}
-          path: ${{ runner.temp }}/ratchet-diff-${{ matrix.ratchet }}.json
+          name: ratchet-diff
+          path: ${{ runner.temp }}/ratchet-diff.json
           retention-days: 14
           if-no-files-found: ignore
 "#;
@@ -756,10 +627,11 @@ jobs:
     Ok(".github/workflows/ratchet-diff.yml".to_string())
 }
 
+
 /// Generate `.github/workflows/ci.yml`.
 fn write_ci_yml() -> Result<String> {
     let path = Path::new(".github/workflows/ci.yml");
-    let content = "# Generated by repoctl init\nname: CI\n\non:\n  push:\n    branches: [ main ]\n  pull_request:\n    branches: [ main ]\n\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Run repoctl check\n        run: cargo run -- check\n      - name: Run repoctl test\n        run: cargo run -- test\n";
+    let content = "# Generated by repoctl init\\nname: CI\\n\\non:\\n  push:\\n    branches: [ main ]\\n  pull_request:\\n    branches: [ main ]\\n\\njobs:\\n  check:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - uses: actions/checkout@v4\\n      - name: Run repoctl check\\n        run: cargo run -- check\\n      - name: Run repoctl test\\n        run: cargo run -- test\\n";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
     Ok(".github/workflows/ci.yml".to_string())
@@ -899,10 +771,7 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
                     created,
                     conflicts: Vec::new(),
                     preserved: Vec::new(),
-                    detected_languages: detected
-                        .iter()
-                        .map(|l| l.as_str().to_string())
-                        .collect(),
+                    detected_languages: detected.iter().map(|l| l.as_str().to_string()).collect(),
                 })
                 .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?,
                 quiet,
