@@ -2,7 +2,7 @@
 
 use crate::adapters::javascript::{
     build_js_ts, into_task, make_cap, package_cwd, packages_for, posix, relative_path_from_package,
-    select, tool, unavailable, Capability,
+    select, source_tasks as js_source_tasks, tool, unavailable, Capability,
 };
 use crate::config::schema::Config;
 use crate::model::{Language, Package, Project, Requirement, Task, TaskKind, Tool};
@@ -32,7 +32,7 @@ fn find_tsconfig(project: &Project, pkg_cwd: &str) -> Option<String> {
     for file in &project.files {
         let normalized = posix(&file.path).trim_start_matches('/').to_string();
         if normalized == local || normalized.ends_with(&format!("/{local}")) {
-            return Some("tsconfig.json".to_string());
+            return Some(relative_path_from_package(pkg_cwd, &local));
         }
     }
 
@@ -50,10 +50,10 @@ fn typecheck_cap(
     label_suffix: &str,
 ) -> Capability {
     let configured = select(config, LANG, "typechecker", "tsc");
-    let (name, command) = match configured.as_str() {
-        "tsc" => ("tsc", "tsc"),
-        "tsgo" => ("tsgo", "tsgo"),
-        other => (other, other),
+    let name = match configured.as_str() {
+        "tsc" => "tsc",
+        "tsgo" => "tsgo",
+        other => other,
     };
     let mut cap = make_cap(
         pkg,
@@ -64,7 +64,6 @@ fn typecheck_cap(
         tool(
             LANG,
             name,
-            command,
             Vec::new(),
             Requirement::Required,
             "Type-check TypeScript with the configured compiler",
@@ -119,4 +118,77 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
         caps.extend(pkg_caps);
     }
     caps
+}
+
+/// Create tasks for TypeScript detected only via source files (no package
+/// manifest). Delegates to the JS source tasks for format/lint/test, then adds
+/// a `tsc --noEmit` typecheck step.
+pub(crate) fn source_tasks(
+    project: &Project,
+    config: &Config,
+    source_roots: &[String],
+) -> Vec<Task> {
+    let mut tasks = js_source_tasks(project, config, LANG, source_roots);
+
+    // Type check with tsc --noEmit.
+    let configured = select(config, LANG, "typechecker", "tsc");
+    let name = match configured.as_str() {
+        "tsc" => "tsc",
+        "tsgo" => "tsgo",
+        other => other,
+    };
+    let mut cap = make_cap(
+        &Package {
+            root: ".".to_string(),
+            name: project.name.clone(),
+            language: LANG,
+            manifest: String::new(),
+            lockfile: None,
+            package_manager: None,
+            toolchain: None,
+            source_roots: source_roots.to_vec(),
+            test_roots: Vec::new(),
+            dependencies: Vec::new(),
+            workspace: None,
+        },
+        LANG,
+        "typecheck",
+        TaskKind::Typecheck,
+        format!("TypeScript type check"),
+        tool(
+            LANG,
+            name,
+            Vec::new(),
+            Requirement::Required,
+            "Type-check TypeScript without emitting files",
+            "Install TypeScript (e.g. `npm install -D typescript`).",
+        ),
+    );
+
+    if !matches!(configured.as_str(), "tsc" | "tsgo") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured TypeScript type checker '{configured}'"),
+            &["tsc", "tsgo"],
+            &configured,
+        );
+        tasks.push(into_task(cap));
+        return tasks;
+    }
+
+    match find_tsconfig(project, ".") {
+        Some(tsconfig) => {
+            cap.tool.args = vec!["--noEmit".to_string(), "-p".to_string(), tsconfig];
+            cap.tool.purpose =
+                "Type-check TypeScript without emitting files".to_string();
+        }
+        None => {
+            cap.tool.requirement = Requirement::Unavailable;
+            cap.unavailable_reason =
+                Some("No tsconfig.json found for TypeScript source files".to_string());
+        }
+    }
+    tasks.push(into_task(cap));
+
+    tasks
 }

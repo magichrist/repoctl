@@ -49,28 +49,12 @@ fn into_task(cap: Capability) -> Task {
 }
 
 fn packages_for(project: &Project) -> Vec<Package> {
-    let found: Vec<Package> = project
+    project
         .packages
         .iter()
         .filter(|p| p.language == LANG)
         .cloned()
-        .collect();
-    if !found.is_empty() {
-        return found;
-    }
-    vec![Package {
-        root: ".".to_string(),
-        name: project.name.clone(),
-        language: LANG,
-        manifest: String::new(),
-        lockfile: None,
-        package_manager: None,
-        toolchain: None,
-        source_roots: Vec::new(),
-        test_roots: Vec::new(),
-        dependencies: Vec::new(),
-        workspace: None,
-    }]
+        .collect()
 }
 
 fn posix(path: &str) -> String {
@@ -523,4 +507,263 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
         caps.push(cap);
     }
     caps
+}
+
+/// Create tasks for Python detected only via source files (no package
+/// manifest). Uses default tools from config and the given source roots.
+pub fn source_tasks(
+    project: &Project,
+    config: &Config,
+    source_roots: &[String],
+) -> Vec<Task> {
+    let mut tasks = Vec::new();
+    let cwd = ".".to_string();
+    let label_prefix = String::new();
+
+    // Formatter (non-mutating check).
+    let formatter = select(config, "formatter", "ruff");
+    let mut cap = make_cap(
+        &Package {
+            root: cwd.clone(),
+            name: project.name.clone(),
+            language: LANG,
+            manifest: String::new(),
+            lockfile: None,
+            package_manager: None,
+            toolchain: None,
+            source_roots: source_roots.to_vec(),
+            test_roots: Vec::new(),
+            dependencies: Vec::new(),
+            workspace: None,
+        },
+        "format-check",
+        TaskKind::FormatCheck,
+        format!("Python format check{label_prefix}"),
+        match formatter.as_str() {
+            "ruff" => tool(
+                "ruff",
+                "ruff",
+                ["format", "--check"]
+                    .into_iter()
+                    .chain(source_roots.iter().map(String::as_str))
+                    .map(str::to_string)
+                    .collect(),
+                Requirement::Required,
+                "Check Python formatting with Ruff",
+                "Install ruff (e.g. `pip install ruff` or `uv tool install ruff`).",
+            ),
+            "black" => tool(
+                "black",
+                "black",
+                ["--check"]
+                    .into_iter()
+                    .chain(source_roots.iter().map(String::as_str))
+                    .map(str::to_string)
+                    .collect(),
+                Requirement::Required,
+                "Check Python formatting with Black",
+                "Install black (e.g. `pip install black`).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured Python formatter",
+                "Configure tools.python.formatter as 'ruff' or 'black'.",
+            ),
+        },
+    );
+    if !matches!(formatter.as_str(), "ruff" | "black") {
+        cap.unavailable_reason = Some(format!(
+            "Unknown configured Python formatter '{formatter}'"
+        ));
+    }
+    tasks.push(into_task(cap));
+
+    // Linter.
+    let linter = select(config, "linter", "ruff");
+    let mut cap = make_cap(
+        &Package {
+            root: cwd.clone(),
+            name: project.name.clone(),
+            language: LANG,
+            manifest: String::new(),
+            lockfile: None,
+            package_manager: None,
+            toolchain: None,
+            source_roots: source_roots.to_vec(),
+            test_roots: Vec::new(),
+            dependencies: Vec::new(),
+            workspace: None,
+        },
+        "lint",
+        TaskKind::Lint,
+        format!("Python lint{label_prefix}"),
+        match linter.as_str() {
+            "ruff" => tool(
+                "ruff",
+                "ruff",
+                ["check"]
+                    .into_iter()
+                    .chain(source_roots.iter().map(String::as_str))
+                    .map(str::to_string)
+                    .collect(),
+                Requirement::Required,
+                "Lint Python with Ruff",
+                "Install ruff (e.g. `pip install ruff` or `uv tool install ruff`).",
+            ),
+            "flake8" => tool(
+                "flake8",
+                "flake8",
+                source_roots.to_vec(),
+                Requirement::Required,
+                "Lint Python with Flake8",
+                "Install flake8 (e.g. `pip install flake8`).",
+            ),
+            "pylint" => tool(
+                "pylint",
+                "pylint",
+                source_roots.to_vec(),
+                Requirement::Required,
+                "Lint Python with Pylint",
+                "Install pylint (e.g. `pip install pylint`).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured Python linter",
+                "Configure tools.python.linter as 'ruff', 'flake8', or 'pylint'.",
+            ),
+        },
+    );
+    if !matches!(linter.as_str(), "ruff" | "flake8" | "pylint") {
+        cap.unavailable_reason = Some(format!(
+            "Unknown configured Python linter '{linter}'"
+        ));
+    }
+    tasks.push(into_task(cap));
+
+    // Type checker.
+    let typechecker = select(config, "typechecker", "pyright");
+    let mut cap = make_cap(
+        &Package {
+            root: cwd.clone(),
+            name: project.name.clone(),
+            language: LANG,
+            manifest: String::new(),
+            lockfile: None,
+            package_manager: None,
+            toolchain: None,
+            source_roots: source_roots.to_vec(),
+            test_roots: Vec::new(),
+            dependencies: Vec::new(),
+            workspace: None,
+        },
+        "typecheck",
+        TaskKind::Typecheck,
+        format!("Python type check{label_prefix}"),
+        match typechecker.as_str() {
+            "pyright" => tool(
+                "pyright",
+                "pyright",
+                source_roots.to_vec(),
+                Requirement::Required,
+                "Type-check Python with Pyright",
+                "Install pyright (e.g. `npm install -g pyright` or `pip install pyright`).",
+            ),
+            "mypy" => tool(
+                "mypy",
+                "mypy",
+                source_roots.to_vec(),
+                Requirement::Required,
+                "Type-check Python with mypy",
+                "Install mypy (e.g. `pip install mypy`).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured Python type checker",
+                "Configure tools.python.typechecker as 'pyright' or 'mypy'.",
+            ),
+        },
+    );
+    if !matches!(typechecker.as_str(), "pyright" | "mypy") {
+        cap.unavailable_reason = Some(format!(
+            "Unknown configured Python type checker '{typechecker}'"
+        ));
+    }
+    tasks.push(into_task(cap));
+
+    // Test runner.
+    let tester = select(config, "tester", "pytest");
+    let resolved_tester = if tester == "auto" {
+        if which::which("pytest").is_ok() {
+            "pytest".to_string()
+        } else {
+            "unittest".to_string()
+        }
+    } else {
+        tester.clone()
+    };
+    let mut cap = make_cap(
+        &Package {
+            root: cwd.clone(),
+            name: project.name.clone(),
+            language: LANG,
+            manifest: String::new(),
+            lockfile: None,
+            package_manager: None,
+            toolchain: None,
+            source_roots: source_roots.to_vec(),
+            test_roots: Vec::new(),
+            dependencies: Vec::new(),
+            workspace: None,
+        },
+        "test",
+        TaskKind::UnitTests,
+        format!("Python tests{label_prefix}"),
+        match resolved_tester.as_str() {
+            "pytest" => tool(
+                "pytest",
+                "pytest",
+                Vec::new(),
+                Requirement::Required,
+                "Run Python tests with pytest",
+                "Install pytest (e.g. `pip install pytest`).",
+            ),
+            "unittest" => tool(
+                "unittest",
+                "python3",
+                vec![
+                    "-m".to_string(),
+                    "unittest".to_string(),
+                    "discover".to_string(),
+                ],
+                Requirement::Required,
+                "Run Python tests with unittest discovery",
+                "Install Python 3 and ensure `python3` is on PATH.",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured Python test runner",
+                "Configure tools.python.tester as 'pytest', 'unittest', or 'auto'.",
+            ),
+        },
+    );
+    if !matches!(resolved_tester.as_str(), "pytest" | "unittest") {
+        cap.unavailable_reason = Some(format!(
+            "Unknown configured Python test runner '{tester}'"
+        ));
+    }
+    tasks.push(into_task(cap));
+
+    tasks
 }

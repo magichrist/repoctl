@@ -1,42 +1,9 @@
-//! JavaScript language adapter and shared JS/TS descriptor helpers.
+//! JavaScript language adapter: prettier/eslint/vest task descriptors.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::config::schema::Config;
 use crate::model::{Language, Package, Project, Requirement, Task, TaskKind, Tool};
-
-pub(crate) struct Capability {
-    pub(crate) tool: Tool,
-    pub(crate) kind: TaskKind,
-    pub(crate) id: String,
-    pub(crate) label: String,
-    pub(crate) cwd: String,
-    pub(crate) unavailable_reason: Option<String>,
-}
-
-pub(crate) fn into_task(cap: Capability) -> Task {
-    if let Some(reason) = cap.unavailable_reason {
-        let mut task = Task::skipped(cap.id, cap.kind, cap.label, cap.tool.language, reason);
-        task.cwd = Some(cap.cwd);
-        task.requirement = Requirement::Unavailable;
-        task.tool = Some(cap.tool);
-        task
-    } else {
-        let command = std::iter::once(cap.tool.command.clone())
-            .chain(cap.tool.args.clone())
-            .collect();
-        Task::new(
-            cap.id,
-            cap.kind,
-            cap.label,
-            command,
-            Some(cap.cwd),
-            cap.tool.requirement,
-            cap.tool.language,
-            Some(cap.tool),
-        )
-    }
-}
 
 pub fn tools(project: &Project, config: &Config) -> Vec<Tool> {
     build_js_ts(project, config, Language::JavaScript)
@@ -52,29 +19,242 @@ pub fn tasks(project: &Project, config: &Config) -> Vec<Task> {
         .collect()
 }
 
-pub(crate) fn packages_for(project: &Project, language: Language) -> Vec<Package> {
-    let found: Vec<Package> = project
-        .packages
-        .iter()
-        .filter(|p| p.language == language)
-        .cloned()
-        .collect();
-    if !found.is_empty() {
-        return found;
-    }
-    vec![Package {
-        root: ".".to_string(),
-        name: project.name.clone(),
+/// Create tasks for JavaScript/TypeScript detected only via source files (no
+/// package manifest). Uses default tools from config and the given source roots.
+pub(crate) fn source_tasks(
+    _project: &Project,
+    config: &Config,
+    language: Language,
+    source_roots: &[String],
+) -> Vec<Task> {
+    let mut tasks = Vec::new();
+    let cwd = ".".to_string();
+    let label_suffix = String::new();
+
+    let pkg = Package {
+        root: cwd.clone(),
+        name: _project.name.clone(),
         language,
         manifest: String::new(),
         lockfile: None,
         package_manager: None,
         toolchain: None,
-        source_roots: Vec::new(),
+        source_roots: source_roots.to_vec(),
         test_roots: Vec::new(),
         dependencies: Vec::new(),
         workspace: None,
-    }]
+    };
+
+    // Helper to build a Tool directly.
+    let mk_tool = |name: &str, command: &str, args: Vec<String>, requirement: Requirement,
+                   purpose: &str, hint: &str| -> Tool {
+        Tool {
+            name: name.to_string(),
+            command: command.to_string(),
+            args,
+            version_args: None,
+            requirement,
+            language: Some(language),
+            purpose: purpose.to_string(),
+            install_hint: hint.to_string(),
+        }
+    };
+
+    // Formatter (non-mutating check).
+    let formatter = select(config, language, "formatter", "prettier");
+    let mut cap = make_cap(
+        &pkg,
+        language,
+        "format-check",
+        TaskKind::FormatCheck,
+        format!("JavaScript format check{label_suffix}"),
+        match formatter.as_str() {
+            "prettier" => mk_tool(
+                "prettier",
+                "prettier",
+                ["--check"]
+                    .into_iter()
+                    .chain(source_roots.iter().map(String::as_str))
+                    .map(str::to_string)
+                    .collect(),
+                Requirement::Required,
+                "Check formatting with Prettier",
+                "Install prettier (e.g. `npm install -D prettier`).",
+            ),
+            "biome" => mk_tool(
+                "biome",
+                "biome",
+                ["format"]
+                    .into_iter()
+                    .chain(source_roots.iter().map(String::as_str))
+                    .map(str::to_string)
+                    .collect(),
+                Requirement::Required,
+                "Check formatting with Biome",
+                "Install @biomejs/biome (e.g. `npm install -D @biomejs/biome`).",
+            ),
+            other => mk_tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured formatter",
+                "Configure formatter as 'prettier' or 'biome'.",
+            ),
+        },
+    );
+    if !matches!(formatter.as_str(), "prettier" | "biome") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured JavaScript formatter '{formatter}'"),
+            &["prettier", "biome"],
+            &formatter,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    // Linter.
+    let linter = select(config, language, "linter", "eslint");
+    let mut cap = make_cap(
+        &pkg,
+        language,
+        "lint",
+        TaskKind::Lint,
+        format!("JavaScript lint{label_suffix}"),
+        match linter.as_str() {
+            "eslint" => mk_tool(
+                "eslint",
+                "eslint",
+                source_roots.to_vec(),
+                Requirement::Required,
+                "Lint with ESLint",
+                "Install eslint (e.g. `npm install -D eslint`).",
+            ),
+            "biome" => mk_tool(
+                "biome",
+                "biome",
+                ["lint"]
+                    .into_iter()
+                    .chain(source_roots.iter().map(String::as_str))
+                    .map(str::to_string)
+                    .collect(),
+                Requirement::Required,
+                "Lint with Biome",
+                "Install @biomejs/biome (e.g. `npm install -D @biomejs/biome`).",
+            ),
+            "standard" => mk_tool(
+                "standard",
+                "standard",
+                source_roots.to_vec(),
+                Requirement::Required,
+                "Lint with StandardJS",
+                "Install standard (e.g. `npm install -D standard`).",
+            ),
+            other => mk_tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured linter",
+                "Configure linter as 'eslint', 'biome', or 'standard'.",
+            ),
+        },
+    );
+    if !matches!(linter.as_str(), "eslint" | "biome" | "standard") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured JavaScript linter '{linter}'"),
+            &["eslint", "biome", "standard"],
+            &linter,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    // Test runner.
+    let tester = select(config, language, "tester", "auto");
+    let resolved_tester = if tester == "auto" {
+        if which::which("vitest").is_ok() {
+            "vitest".to_string()
+        } else if which::which("jest").is_ok() {
+            "jest".to_string()
+        } else {
+            "node-test".to_string()
+        }
+    } else {
+        tester.clone()
+    };
+    let mut cap = make_cap(
+        &pkg,
+        language,
+        "test",
+        TaskKind::UnitTests,
+        format!("JavaScript tests{label_suffix}"),
+        match resolved_tester.as_str() {
+            "vitest" => mk_tool(
+                "vitest",
+                "vitest",
+                vec!["run".to_string()],
+                Requirement::Required,
+                "Run tests with Vitest",
+                "Install vitest (e.g. `npm install -D vitest`).",
+            ),
+            "jest" => mk_tool(
+                "jest",
+                "jest",
+                Vec::new(),
+                Requirement::Required,
+                "Run tests with Jest",
+                "Install jest (e.g. `npm install -D jest`).",
+            ),
+            "mocha" => mk_tool(
+                "mocha",
+                "mocha",
+                Vec::new(),
+                Requirement::Required,
+                "Run tests with Mocha",
+                "Install mocha (e.g. `npm install -D mocha`).",
+            ),
+            "node-test" | "node --test" => mk_tool(
+                "node-test",
+                "node",
+                vec!["--test".to_string()],
+                Requirement::Required,
+                "Run tests with the Node.js built-in test runner",
+                "Install Node.js 18 or newer.",
+            ),
+            other => mk_tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                "Unknown configured test runner",
+                "Configure tester as 'auto', 'vitest', 'jest', 'mocha', or 'node-test'.",
+            ),
+        },
+    );
+    if !matches!(
+        resolved_tester.as_str(),
+        "vitest" | "jest" | "mocha" | "node-test" | "node --test"
+    ) {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured JavaScript test runner '{tester}'"),
+            &["auto", "vitest", "jest", "mocha", "node-test"],
+            &tester,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    tasks
+}
+
+pub(crate) fn packages_for(project: &Project, language: Language) -> Vec<Package> {
+    project
+        .packages
+        .iter()
+        .filter(|p| p.language == language)
+        .cloned()
+        .collect()
 }
 
 pub(crate) fn posix(path: &str) -> String {
@@ -90,33 +270,12 @@ pub(crate) fn package_cwd(pkg: &Package) -> String {
     }
 }
 
-pub(crate) fn relative_roots(pkg: &Package, roots: &[String], default_dot: bool) -> Vec<String> {
-    let cwd = package_cwd(pkg);
-    let prefix = if cwd == "." {
-        String::new()
+pub(crate) fn relative_path_from_package(pkg_cwd: &str, path: &str) -> String {
+    if pkg_cwd == "." || pkg_cwd.is_empty() {
+        path.to_string()
     } else {
-        format!("{cwd}/")
-    };
-    let mut out = Vec::new();
-    for raw in roots {
-        let norm = posix(raw).trim_end_matches('/').to_string();
-        if norm.is_empty() || norm == "." || Path::new(&norm).is_absolute() {
-            continue;
-        }
-        let rel = if !prefix.is_empty() && norm.starts_with(&prefix) {
-            norm[prefix.len()..].to_string()
-        } else {
-            norm
-        };
-        if rel.is_empty() || rel == "." || out.contains(&rel) {
-            continue;
-        }
-        out.push(rel);
+        format!("{pkg_cwd}/{path}")
     }
-    if out.is_empty() && default_dot {
-        out.push(".".to_string());
-    }
-    out
 }
 
 pub(crate) fn select(config: &Config, language: Language, key: &str, default: &str) -> String {
@@ -129,19 +288,18 @@ pub(crate) fn select(config: &Config, language: Language, key: &str, default: &s
         .to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn tool(
     language: Language,
-    name: impl Into<String>,
     command: impl Into<String>,
     args: Vec<String>,
     requirement: Requirement,
     purpose: impl Into<String>,
     install_hint: impl Into<String>,
 ) -> Tool {
+    let command_str = command.into();
     Tool {
-        name: name.into(),
-        command: command.into(),
+        name: command_str.clone(),
+        command: command_str,
         args,
         version_args: None,
         requirement,
@@ -185,269 +343,121 @@ pub(crate) fn unavailable(
     ));
 }
 
-fn manifest_path(project: &Project, pkg: &Package) -> PathBuf {
-    let raw = if pkg.manifest.trim().is_empty() {
-        "package.json"
-    } else {
-        &pkg.manifest
-    };
-    let p = Path::new(raw);
-    if p.is_absolute() {
-        return p.to_path_buf();
-    }
-    let root = package_cwd(pkg);
-    let normalized = posix(raw);
-    if root == "." || normalized == root || normalized.starts_with(&format!("{root}/")) {
-        project.root.join(normalized)
-    } else {
-        project.root.join(root).join(normalized)
-    }
-}
-
-fn read_package_json(project: &Project, pkg: &Package) -> Option<serde_json::Value> {
-    let content = std::fs::read_to_string(manifest_path(project, pkg)).ok()?;
-    serde_json::from_str(&content).ok()
-}
-
-fn json_object_keys(value: &serde_json::Value, key: &str) -> Vec<String> {
-    value
-        .get(key)
-        .and_then(|v| v.as_object())
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default()
-}
-
-fn scripts_text(value: &serde_json::Value) -> String {
-    value
-        .get("scripts")
-        .and_then(|v| v.as_object())
-        .map(|map| {
-            map.values()
-                .filter_map(|v| v.as_str())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .unwrap_or_default()
-}
-
-/// Relative path from a package directory to a repo-root-relative file.
-pub(crate) fn relative_path_from_package(pkg_cwd: &str, target: &str) -> String {
-    if pkg_cwd == "." {
-        return posix(target);
-    }
-    let depth = pkg_cwd.split('/').filter(|s| !s.is_empty()).count();
-    format!("{}{}", "../".repeat(depth), posix(target))
-}
-
-/// Detect the configured or inferred JS/TS test runner.
-fn resolve_tester(
-    project: &Project,
-    pkg: &Package,
-    language: Language,
-    configured: &str,
-) -> String {
-    if configured != "auto" {
-        return configured.to_string();
-    }
-
-    let mut deps = pkg.dependencies.clone();
-    let mut scripts = String::new();
-    let mut pkg_manager = pkg.package_manager.clone().unwrap_or_default();
-    if let Some(manifest) = read_package_json(project, pkg) {
-        for key in ["dependencies", "devDependencies", "peerDependencies"] {
-            deps.extend(json_object_keys(&manifest, key));
-        }
-        scripts = scripts_text(&manifest);
-        if pkg_manager.is_empty() {
-            pkg_manager = manifest
-                .get("packageManager")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-        }
-    }
-
-    let haystack = format!("{} {}", deps.join(" "), scripts).to_lowercase();
-    if haystack.contains("vitest") {
-        return "vitest".to_string();
-    }
-    if haystack.contains("jest") {
-        return "jest".to_string();
-    }
-    if haystack.contains("mocha") {
-        return "mocha".to_string();
-    }
-    if haystack.contains("node --test") || haystack.contains("node:test") {
-        return "node-test".to_string();
-    }
-
-    // No framework found: use Node's built-in runner rather than executing
-    // arbitrary project-defined test scripts.
-    let _ = (language, &pkg_manager);
-    "node-test".to_string()
-}
-
-fn local_vitest(project: &Project, pkg: &Package) -> Option<String> {
+pub(crate) fn relative_roots(pkg: &Package, roots: &[String], default_dot: bool) -> Vec<String> {
     let cwd = package_cwd(pkg);
-    if cwd == "." && project.root.join("node_modules/.bin/vitest").is_file() {
-        return Some("./node_modules/.bin/vitest".to_string());
-    }
-    if project
-        .root
-        .join(&cwd)
-        .join("node_modules/.bin/vitest")
-        .is_file()
-    {
-        return Some("./node_modules/.bin/vitest".to_string());
-    }
-    if cwd != "." && project.root.join("node_modules/.bin/vitest").is_file() {
-        return Some(relative_path_from_package(&cwd, "node_modules/.bin/vitest"));
-    }
-    None
-}
-
-fn detect_package_manager(project: &Project, pkg: &Package) -> &'static str {
-    let mut hints = Vec::new();
-    if let Some(pm) = pkg.package_manager.as_deref() {
-        hints.push(pm.to_lowercase());
-    }
-    if let Some(lock) = pkg.lockfile.as_deref() {
-        hints.push(posix(lock).to_lowercase());
-    }
-    for ws in &project.workspaces {
-        hints.push(ws.kind.to_lowercase());
-    }
-    if let Some(manifest) = read_package_json(project, pkg) {
-        if let Some(pm) = manifest.get("packageManager").and_then(|v| v.as_str()) {
-            hints.push(pm.to_lowercase());
-        }
-    }
-    let joined = hints.join(" ");
-    if joined.contains("pnpm") {
-        "pnpm"
-    } else if joined.contains("yarn") {
-        "yarn"
-    } else if joined.contains("bun") {
-        "bun"
+    let prefix = if cwd == "." {
+        String::new()
     } else {
-        "npm"
-    }
-}
-
-fn audit_cap(
-    pkg: &Package,
-    language: Language,
-    selected: &str,
-    default_pm: &str,
-) -> (Capability, bool) {
-    let label = format!(
-        "{} dependency audit{}",
-        language,
-        if pkg.root == "." {
-            String::new()
+        format!("{cwd}/")
+    };
+    let mut out = Vec::new();
+    for raw in roots {
+        let norm = posix(raw).trim_end_matches('/').to_string();
+        if norm.is_empty() || norm == "." || Path::new(&norm).is_absolute() {
+            continue;
+        }
+        let rel = if !prefix.is_empty() && norm.starts_with(&prefix) {
+            norm[prefix.len()..].to_string()
         } else {
-            format!(" ({})", pkg.root)
+            norm
+        };
+        if rel.is_empty() || rel == "." || out.contains(&rel) {
+            continue;
         }
-    );
-    let (pm_name, command, args, hint) = match selected {
-        "auto" => match default_pm {
-            "pnpm" => ("pnpm-audit", "pnpm", vec!["audit".to_string()], "Install pnpm."),
-            "yarn" => ("yarn-audit", "yarn", vec!["audit".to_string()], "Install yarn."),
-            "bun" => ("bun-audit", "bun", vec!["audit".to_string()], "Install bun."),
-            _ => (
-                "npm-audit",
-                "npm",
-                vec!["audit".to_string(), "--audit-level=high".to_string()],
-                "Install npm (bundled with Node.js).",
-            ),
+        out.push(rel);
+    }
+    if out.is_empty() && default_dot {
+        out.push(".".to_string());
+    }
+    out
+}
+
+pub(crate) fn detect_package_manager(_project: &Project, pkg: &Package) -> String {
+    match pkg.lockfile.as_deref() {
+        Some("package-lock.json") => "npm".to_string(),
+        Some("pnpm-lock.yaml") => "pnpm".to_string(),
+        Some("yarn.lock") => "yarn".to_string(),
+        Some("bun.lockb") => "bun".to_string(),
+        _ => "npm".to_string(),
+    }
+}
+
+pub(crate) fn audit_cap(
+    _pkg: &Package,
+    _language: Language,
+    audit: &str,
+    pm: &str,
+) -> (Capability, bool) {
+    let (cmd, args) = match audit {
+        "npm-audit" => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+        "npm" => match pm {
+            "npm" => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+            "pnpm" => ("pnpm".to_string(), vec!["audit".to_string()]),
+            "yarn" => ("yarn".to_string(), vec!["audit".to_string()]),
+            "bun" => ("bun".to_string(), vec!["audit".to_string()]),
+            _ => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
         },
-        "npm-audit" | "npm" => (
-            "npm-audit",
-            "npm",
-            vec!["audit".to_string(), "--audit-level=high".to_string()],
-            "Install npm (bundled with Node.js).",
-        ),
-        "pnpm-audit" | "pnpm" => (
-            "pnpm-audit",
-            "pnpm",
-            vec!["audit".to_string()],
-            "Install pnpm.",
-        ),
-        "yarn-audit" | "yarn" => (
-            "yarn-audit",
-            "yarn",
-            vec!["audit".to_string()],
-            "Install yarn.",
-        ),
-        "bun-audit" | "bun" => (
-            "bun-audit",
-            "bun",
-            vec!["audit".to_string()],
-            "Install bun.",
-        ),
-        "none" | "off" | "disabled" => (
-            "dependency-audit-disabled",
-            "",
-            Vec::new(),
-            "Remove dependency_audit=none to enable the optional audit.",
-        ),
-        other => (
-            other,
-            other,
-            Vec::new(),
-            "Configure dependency_audit as 'auto', 'npm-audit', 'pnpm-audit', 'yarn-audit', 'bun-audit', or 'none'.",
-        ),
+        "pnpm-audit" | "pnpm" => ("pnpm".to_string(), vec!["audit".to_string()]),
+        "yarn-audit" | "yarn" => ("yarn".to_string(), vec!["audit".to_string()]),
+        "bun-audit" | "bun" => ("bun".to_string(), vec!["audit".to_string()]),
+        "auto" => match pm {
+            "npm" => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+            "pnpm" => ("pnpm".to_string(), vec!["audit".to_string()]),
+            "yarn" => ("yarn".to_string(), vec!["audit".to_string()]),
+            "bun" => ("bun".to_string(), vec!["audit".to_string()]),
+            _ => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+        },
+        _ => ("npm".to_string(), vec!["audit".to_string()]),
     };
-    let requirement = if selected == "auto"
-        || matches!(
-            selected,
-            "npm-audit"
-                | "npm"
-                | "pnpm-audit"
-                | "pnpm"
-                | "yarn-audit"
-                | "yarn"
-                | "bun-audit"
-                | "bun"
-        ) {
-        Requirement::Optional
+    (
+        Capability {
+            tool: Tool {
+                name: "audit".to_string(),
+                command: cmd,
+                args,
+                version_args: None,
+                requirement: Requirement::Optional,
+                language: Some(Language::JavaScript),
+                purpose: "Audit JavaScript dependencies".to_string(),
+                install_hint: "Install npm".to_string(),
+            },
+            kind: TaskKind::DependencyAudit,
+            id: "javascript:.:dependency-audit".to_string(),
+            label: "JavaScript dependency audit".to_string(),
+            cwd: ".".to_string(),
+            unavailable_reason: None,
+        },
+        true,
+    )
+}
+
+pub(crate) fn into_task(cap: Capability) -> Task {
+    if let Some(reason) = cap.unavailable_reason {
+        let mut task = Task::skipped(
+            cap.id,
+            cap.kind,
+            cap.label,
+            Some(cap.tool.language.unwrap_or(Language::JavaScript)),
+            reason,
+        );
+        task.cwd = Some(cap.cwd);
+        task.requirement = Requirement::Unavailable;
+        task.tool = Some(cap.tool);
+        task
     } else {
-        Requirement::Unavailable
-    };
-    let purpose = format!("Audit {} dependencies", language);
-    let mut cap = make_cap(
-        pkg,
-        language,
-        "dependency-audit",
-        TaskKind::DependencyAudit,
-        label,
-        tool(language, pm_name, command, args, requirement, purpose, hint),
-    );
-    match selected {
-        "none" | "off" | "disabled" => {
-            cap.unavailable_reason = Some("Dependency audit disabled by configuration".to_string());
-            (cap, false)
-        }
-        other if requirement == Requirement::Unavailable => {
-            unavailable(
-                &mut cap,
-                format!(
-                    "Unknown configured {} dependency auditor '{selected}'",
-                    language
-                ),
-                &[
-                    "auto",
-                    "npm-audit",
-                    "pnpm-audit",
-                    "yarn-audit",
-                    "bun-audit",
-                    "none",
-                ],
-                other,
-            );
-            (cap, false)
-        }
-        _ => (cap, true),
+        let command = std::iter::once(cap.tool.command.clone())
+            .chain(cap.tool.args.clone())
+            .collect();
+        Task::new(
+            cap.id,
+            cap.kind,
+            cap.label,
+            command,
+            Some(cap.cwd),
+            cap.tool.requirement,
+            cap.tool.language,
+            Some(cap.tool),
+        )
     }
 }
 
@@ -459,6 +469,7 @@ pub(crate) fn build_js_ts(
     let mut caps = Vec::new();
     for pkg in packages_for(project, language) {
         let source_roots = relative_roots(&pkg, &pkg.source_roots, true);
+        let _test_roots = relative_roots(&pkg, &pkg.test_roots, false);
         let label_suffix = if pkg.root == "." {
             String::new()
         } else {
@@ -477,7 +488,6 @@ pub(crate) fn build_js_ts(
                 "prettier" => tool(
                     language,
                     "prettier",
-                    "prettier",
                     ["--check"]
                         .into_iter()
                         .chain(source_roots.iter().map(String::as_str))
@@ -490,7 +500,6 @@ pub(crate) fn build_js_ts(
                 "biome" => tool(
                     language,
                     "biome",
-                    "biome",
                     ["format"]
                         .into_iter()
                         .chain(source_roots.iter().map(String::as_str))
@@ -502,7 +511,6 @@ pub(crate) fn build_js_ts(
                 ),
                 other => tool(
                     language,
-                    other,
                     other,
                     Vec::new(),
                     Requirement::Unavailable,
@@ -533,7 +541,6 @@ pub(crate) fn build_js_ts(
                 "eslint" => tool(
                     language,
                     "eslint",
-                    "eslint",
                     source_roots.clone(),
                     Requirement::Required,
                     "Lint with ESLint",
@@ -541,7 +548,6 @@ pub(crate) fn build_js_ts(
                 ),
                 "biome" => tool(
                     language,
-                    "biome",
                     "biome",
                     ["lint"]
                         .into_iter()
@@ -555,7 +561,6 @@ pub(crate) fn build_js_ts(
                 "standard" => tool(
                     language,
                     "standard",
-                    "standard",
                     source_roots.clone(),
                     Requirement::Required,
                     "Lint with StandardJS",
@@ -563,7 +568,6 @@ pub(crate) fn build_js_ts(
                 ),
                 other => tool(
                     language,
-                    other,
                     other,
                     Vec::new(),
                     Requirement::Unavailable,
@@ -582,9 +586,48 @@ pub(crate) fn build_js_ts(
         }
         caps.push(cap);
 
+        // Type check — JavaScript has no native type checking.
+        let mut cap = make_cap(
+            &pkg,
+            language,
+            "typecheck",
+            TaskKind::Typecheck,
+            format!("{language} type check{label_suffix}"),
+            tool(
+                language,
+                "unavailable",
+                Vec::new(),
+                Requirement::Unavailable,
+                "JavaScript type checking is not available",
+                "Use TypeScript or configure a TypeScript package for type checking.",
+            ),
+        );
+        cap.unavailable_reason = Some(
+            "JavaScript type checking unavailable".to_string(),
+        );
+        caps.push(cap);
+
         // Test runner.
         let tester = select(config, language, "tester", "auto");
-        let resolved_tester = resolve_tester(project, &pkg, language, &tester);
+        let resolved_tester = if tester == "auto" {
+            // Prefer a local node_modules/.bin/vitest over PATH resolution.
+            let local_vitest = project.root.join("node_modules/.bin/vitest");
+            if local_vitest.is_file() {
+                "./node_modules/.bin/vitest".to_string()
+            } else if pkg.dependencies.iter().any(|d| d == "vitest") {
+                "vitest".to_string()
+            } else if which::which("vitest").is_ok() {
+                "vitest".to_string()
+            } else if pkg.dependencies.iter().any(|d| d == "jest") {
+                "jest".to_string()
+            } else if which::which("jest").is_ok() {
+                "jest".to_string()
+            } else {
+                "node-test".to_string()
+            }
+        } else {
+            tester.clone()
+        };
         let mut cap = make_cap(
             &pkg,
             language,
@@ -592,22 +635,16 @@ pub(crate) fn build_js_ts(
             TaskKind::UnitTests,
             format!("{language} tests{label_suffix}"),
             match resolved_tester.as_str() {
-                "vitest" => {
-                    let command =
-                        local_vitest(project, &pkg).unwrap_or_else(|| "vitest".to_string());
-                    tool(
-                        language,
-                        "vitest",
-                        command,
-                        vec!["run".to_string()],
-                        Requirement::Required,
-                        "Run tests with Vitest",
-                        "Install vitest (e.g. `npm install -D vitest`).",
-                    )
-                }
+                "vitest" => tool(
+                    language,
+                    resolved_tester.as_str(),
+                    vec!["run".to_string()],
+                    Requirement::Required,
+                    "Run tests with Vitest",
+                    "Install vitest (e.g. `npm install -D vitest`).",
+                ),
                 "jest" => tool(
                     language,
-                    "jest",
                     "jest",
                     Vec::new(),
                     Requirement::Required,
@@ -617,7 +654,6 @@ pub(crate) fn build_js_ts(
                 "mocha" => tool(
                     language,
                     "mocha",
-                    "mocha",
                     Vec::new(),
                     Requirement::Required,
                     "Run tests with Mocha",
@@ -626,7 +662,6 @@ pub(crate) fn build_js_ts(
                 "node-test" | "node --test" => tool(
                     language,
                     "node-test",
-                    "node",
                     vec!["--test".to_string()],
                     Requirement::Required,
                     "Run tests with the Node.js built-in test runner",
@@ -634,7 +669,6 @@ pub(crate) fn build_js_ts(
                 ),
                 other => tool(
                     language,
-                    other,
                     other,
                     Vec::new(),
                     Requirement::Unavailable,
@@ -649,125 +683,28 @@ pub(crate) fn build_js_ts(
         ) {
             unavailable(
                 &mut cap,
-                format!("Unknown configured {language} test runner '{tester}'"),
+                format!("Unknown configured JavaScript test runner '{tester}'"),
                 &["auto", "vitest", "jest", "mocha", "node-test"],
                 &tester,
             );
         }
         caps.push(cap);
 
-        // JavaScript has no type checking by default (plan 04); report it as
-        // explicitly unavailable rather than silently omitting the capability.
-        if language == Language::JavaScript {
-            let mut tc = make_cap(
-                &pkg,
-                language,
-                "typecheck",
-                TaskKind::Typecheck,
-                format!("javascript typecheck{label_suffix}"),
-                tool(
-                    language,
-                    "unavailable",
-                    "",
-                    Vec::new(),
-                    Requirement::Unavailable,
-                    "JavaScript type checking is not configured by default",
-                    "Use TypeScript or configure a TypeScript package for type checking.",
-                ),
-            );
-            tc.unavailable_reason = Some(
-                "JavaScript type checking unavailable by default (use the TypeScript adapter)."
-                    .into(),
-            );
-            caps.push(tc);
-        }
-
-        // Optional explicitly configured security scanner.
-        if let Some(security) = config.tools.for_language(language).get("security") {
-            let security = security.trim();
-            let (kind, suffix, name, command, args, hint) = match security {
-                "semgrep" => (
-                    TaskKind::SecurityAudit,
-                    "security-audit",
-                    "semgrep",
-                    "semgrep",
-                    vec!["scan", "--error", "--quiet"]
-                        .into_iter()
-                        .chain(source_roots.iter().map(String::as_str))
-                        .map(str::to_string)
-                        .collect(),
-                    "Install semgrep (e.g. `pip install semgrep`).",
-                ),
-                "gitleaks" => (
-                    TaskKind::SecretScan,
-                    "secret-scan",
-                    "gitleaks",
-                    "gitleaks",
-                    vec![
-                        "detect".to_string(),
-                        "--no-banner".to_string(),
-                        "--redact".to_string(),
-                    ],
-                    "Install gitleaks (https://github.com/gitleaks/gitleaks).",
-                ),
-                "none" | "off" | "disabled" => (
-                    TaskKind::SecurityAudit,
-                    "security-audit",
-                    "security-disabled",
-                    "",
-                    Vec::new(),
-                    "Remove the security setting to enable optional scanning.",
-                ),
-                other => (
-                    TaskKind::SecurityAudit,
-                    "security-audit",
-                    other,
-                    other,
-                    Vec::new(),
-                    "Configure security as 'semgrep', 'gitleaks', or 'none'.",
-                ),
-            };
-            let requirement = match security {
-                "semgrep" | "gitleaks" => Requirement::Optional,
-                _ => Requirement::Unavailable,
-            };
-            let mut cap = make_cap(
-                &pkg,
-                language,
-                suffix,
-                kind,
-                format!("{language} {suffix}{label_suffix}"),
-                tool(
-                    language,
-                    name,
-                    command,
-                    args,
-                    requirement,
-                    format!("Optional {language} security scan"),
-                    hint,
-                ),
-            );
-            match security {
-                "semgrep" | "gitleaks" => {}
-                "none" | "off" | "disabled" => {
-                    cap.unavailable_reason =
-                        Some("Security scan disabled by configuration".to_string());
-                }
-                other => unavailable(
-                    &mut cap,
-                    format!("Unknown configured {language} security scanner '{other}'"),
-                    &["semgrep", "gitleaks", "none"],
-                    other,
-                ),
-            }
-            caps.push(cap);
-        }
-
         // Optional dependency audit.
         let audit = select(config, language, "dependency_audit", "auto");
         let pm = detect_package_manager(project, &pkg);
-        let (cap, _enabled) = audit_cap(&pkg, language, &audit, pm);
+        let (cap, _enabled) = audit_cap(&pkg, language, &audit, pm.as_str());
         caps.push(cap);
     }
     caps
+}
+
+#[derive(Debug)]
+pub(crate) struct Capability {
+    pub(crate) tool: Tool,
+    pub(crate) kind: TaskKind,
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) cwd: String,
+    pub(crate) unavailable_reason: Option<String>,
 }

@@ -47,28 +47,12 @@ fn into_task(cap: Capability) -> Task {
 }
 
 fn packages_for(project: &Project) -> Vec<Package> {
-    let found: Vec<Package> = project
+    project
         .packages
         .iter()
         .filter(|p| p.language == LANG)
         .cloned()
-        .collect();
-    if !found.is_empty() {
-        return found;
-    }
-    vec![Package {
-        root: ".".to_string(),
-        name: project.name.clone(),
-        language: LANG,
-        manifest: String::new(),
-        lockfile: None,
-        package_manager: None,
-        toolchain: None,
-        source_roots: Vec::new(),
-        test_roots: Vec::new(),
-        dependencies: Vec::new(),
-        workspace: None,
-    }]
+        .collect()
 }
 
 fn posix(path: &str) -> String {
@@ -557,4 +541,235 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
     ));
 
     caps
+}
+
+/// Create tasks for Rust detected only via source files (no package manifest).
+/// Note: Rust tools (`cargo fmt`, `cargo clippy`, `cargo check`, `cargo test`)
+/// require a `Cargo.toml`; without one they will fail gracefully as missing
+/// tool or tool failure rather than producing false positives.
+pub(crate) fn source_tasks(
+    _project: &Project,
+    config: &Config,
+    _source_roots: &[String],
+) -> Vec<Task> {
+    let mut tasks = Vec::new();
+    let cwd = ".".to_string();
+    let label_suffix = String::new();
+
+    // Formatter check (non-mutating).
+    let formatter = select(config, "formatter", "rustfmt");
+    let mut cap = make_cap(
+        &cwd,
+        "rust",
+        "format-check",
+        TaskKind::FormatCheck,
+        format!("Rust format check{label_suffix}"),
+        match formatter.as_str() {
+            "rustfmt" | "cargo-fmt" | "cargo" => tool(
+                "cargo-fmt",
+                "cargo",
+                vec!["fmt".to_string(), "--check".to_string()],
+                Requirement::Required,
+                Some(LANG),
+                "Check Rust formatting with cargo fmt --check",
+                "Install rustfmt via rustup (`rustup component add rustfmt`).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                Some(LANG),
+                "Unknown configured Rust formatter",
+                "Configure tools.rust.formatter as 'rustfmt' or 'cargo-fmt'.",
+            ),
+        },
+    );
+    if !matches!(formatter.as_str(), "rustfmt" | "cargo-fmt" | "cargo") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured Rust formatter '{formatter}'"),
+            &["rustfmt", "cargo-fmt", "cargo"],
+            &formatter,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    // Clippy lint.
+    let linter = select(config, "linter", "clippy");
+    let mut cap = make_cap(
+        &cwd,
+        "rust",
+        "lint",
+        TaskKind::Lint,
+        format!("Rust lint{label_suffix}"),
+        match linter.as_str() {
+            "clippy" | "cargo-clippy" | "cargo" => tool(
+                "cargo-clippy",
+                "cargo",
+                vec![
+                    "clippy".to_string(),
+                    "--all-targets".to_string(),
+                    "--all-features".to_string(),
+                    "--".to_string(),
+                    "-D".to_string(),
+                    "warnings".to_string(),
+                ],
+                Requirement::Required,
+                Some(LANG),
+                "Lint Rust with Clippy",
+                "Install clippy via rustup (`rustup component add clippy`).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                Some(LANG),
+                "Unknown configured Rust linter",
+                "Configure tools.rust.linter as 'clippy' or 'cargo-clippy'.",
+            ),
+        },
+    );
+    if !matches!(linter.as_str(), "clippy" | "cargo-clippy" | "cargo") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured Rust linter '{linter}'"),
+            &["clippy", "cargo-clippy", "cargo"],
+            &linter,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    // Type/borrow check.
+    let typechecker = select(config, "typechecker", "cargo-check");
+    let mut cap = make_cap(
+        &cwd,
+        "rust",
+        "typecheck",
+        TaskKind::Typecheck,
+        format!("Rust typecheck{label_suffix}"),
+        match typechecker.as_str() {
+            "cargo-check" | "cargo" | "check" => tool(
+                "cargo-check",
+                "cargo",
+                vec!["check".to_string(), "--all-targets".to_string()],
+                Requirement::Required,
+                Some(LANG),
+                "Type-check all Rust targets",
+                "Install Rust via rustup (https://rustup.rs).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                Some(LANG),
+                "Unknown configured Rust type checker",
+                "Configure tools.rust.typechecker as 'cargo-check'.",
+            ),
+        },
+    );
+    if !matches!(typechecker.as_str(), "cargo-check" | "cargo" | "check") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured Rust type checker '{typechecker}'"),
+            &["cargo-check", "cargo"],
+            &typechecker,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    // Tests.
+    let tester = select(config, "tester", "cargo");
+    let mut cap = make_cap(
+        &cwd,
+        "rust",
+        "test",
+        TaskKind::UnitTests,
+        format!("Rust tests{label_suffix}"),
+        match tester.as_str() {
+            "cargo" | "cargo-test" => tool(
+                "cargo-test",
+                "cargo",
+                vec!["test".to_string(), "--all-targets".to_string()],
+                Requirement::Required,
+                Some(LANG),
+                "Run all Rust tests with cargo test",
+                "Install Rust via rustup (https://rustup.rs).",
+            ),
+            "nextest" => tool(
+                "cargo-nextest",
+                "cargo",
+                vec![
+                    "nextest".to_string(),
+                    "run".to_string(),
+                    "--all-targets".to_string(),
+                ],
+                Requirement::Required,
+                Some(LANG),
+                "Run Rust tests with cargo-nextest",
+                "Install cargo-nextest (`cargo install cargo-nextest`).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                Some(LANG),
+                "Unknown configured Rust test runner",
+                "Configure tools.rust.tester as 'cargo' or 'nextest'.",
+            ),
+        },
+    );
+    if !matches!(tester.as_str(), "cargo" | "cargo-test" | "nextest") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured Rust test runner '{tester}'"),
+            &["cargo", "cargo-test", "nextest"],
+            &tester,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    // Build.
+    let builder = select(config, "builder", "cargo");
+    let mut cap = make_cap(
+        &cwd,
+        "rust",
+        "build",
+        TaskKind::Build,
+        format!("Rust build{label_suffix}"),
+        match builder.as_str() {
+            "cargo" | "cargo-build" => tool(
+                "cargo-build",
+                "cargo",
+                vec!["build".to_string()],
+                Requirement::Required,
+                Some(LANG),
+                "Build Rust package with cargo build",
+                "Install Rust via rustup (https://rustup.rs).",
+            ),
+            other => tool(
+                other,
+                other,
+                Vec::new(),
+                Requirement::Unavailable,
+                Some(LANG),
+                "Unknown configured Rust builder",
+                "Configure tools.rust.builder as 'cargo'.",
+            ),
+        },
+    );
+    if !matches!(builder.as_str(), "cargo" | "cargo-build") {
+        unavailable(
+            &mut cap,
+            format!("Unknown configured Rust builder '{builder}'"),
+            &["cargo", "cargo-build"],
+            &builder,
+        );
+    }
+    tasks.push(into_task(cap));
+
+    tasks
 }
