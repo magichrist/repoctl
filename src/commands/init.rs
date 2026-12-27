@@ -423,6 +423,51 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     Ok("AGENTS.md".to_string())
 }
 
+/// Generate `.agents/Skill.md` — brief guide to using repoctl.
+fn write_agents_skill_md(root: &Path, detected: &[Language]) -> Result<String> {
+    let path = root.join(".agents/Skill.md");
+    let langs: Vec<String> = detected.iter().map(|l| l.as_str().to_string()).collect();
+    let langs_list = if langs.is_empty() {
+        "none detected".to_string()
+    } else {
+        langs.join(", ")
+    };
+
+    let mut lines: Vec<String> = Vec::new();
+    lines.push("# repoctl Skill".to_string());
+    lines.push("".to_string());
+    lines.push(format!("Languages: {langs_list}"));
+    lines.push("".to_string());
+    lines.push("## Commands".to_string());
+    lines.push("- `repoctl init` — write .repoctl/, docs/invariants.md, AGENTS.md".to_string());
+    lines.push("- `repoctl detect` — report languages, manifests, workspaces".to_string());
+    lines.push("- `repoctl inspect` — summarize structure and active policy".to_string());
+    lines.push("- `repoctl doctor` — check required tools".to_string());
+    lines.push("- `repoctl check` — format/lint/typecheck + config validation".to_string());
+    lines.push("- `repoctl test [--changed|--all]` — run tests".to_string());
+    lines.push("- `repoctl build` — build detected targets".to_string());
+    lines.push("- `repoctl verify` — full verification gate".to_string());
+    lines.push("- `repoctl commit-gate -m <msg>` — validate pending changes".to_string());
+    lines.push("- `repoctl kaizen [--refresh]` — quality/hygiene ratchet".to_string());
+    lines.push("- `repoctl agent [--validate|--report]` — agent context packet".to_string());
+    lines.push("- `repoctl release` — release readiness (no publish)".to_string());
+    lines.push("".to_string());
+    lines.push("## Workflow".to_string());
+    lines.push("1. `repoctl init` once to scaffold".to_string());
+    lines.push("2. `repoctl doctor` to confirm required tools".to_string());
+    lines.push("3. `repoctl check` then `repoctl test` on every change".to_string());
+    lines.push("4. `repoctl commit-gate -m \"feat(scope): subject\"` before commit".to_string());
+    lines.push("5. `repoctl verify` before release".to_string());
+    lines.push("".to_string());
+    lines.push("Never mutate `.repoctl/` or `baseline.json` directly; use `--refresh`".to_string());
+    lines.push("to rebuild the baseline. Never silently skip missing required tools.".to_string());
+    lines.push("".to_string());
+
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    std::fs::write(&path, lines.join("\n"))?;
+    Ok(".agents/Skill.md".to_string())
+}
+
 pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Result<i32> {
     // Detect languages and packages from the current directory tree.
     let detect_config = Config {
@@ -471,6 +516,10 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
         (
             "AGENTS.md",
             Box::new(|root, detected| write_agents_md(root, detected)),
+        ),
+        (
+            ".agents/Skill.md",
+            Box::new(|root, detected| write_agents_skill_md(root, detected)),
         ),
     ];
 

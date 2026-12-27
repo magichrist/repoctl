@@ -275,14 +275,6 @@ pub(crate) fn package_cwd(pkg: &Package) -> String {
     }
 }
 
-pub(crate) fn relative_path_from_package(pkg_cwd: &str, path: &str) -> String {
-    if pkg_cwd == "." || pkg_cwd.is_empty() {
-        path.to_string()
-    } else {
-        format!("{pkg_cwd}/{path}")
-    }
-}
-
 fn manifest_test_runner(project: &Project, pkg: &Package) -> Option<String> {
     for dep in &pkg.dependencies {
         match dep.as_str() {

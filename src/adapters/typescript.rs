@@ -1,8 +1,8 @@
 //! TypeScript language adapter: JS capabilities plus `tsc --noEmit`.
 
 use crate::adapters::javascript::{
-    build_js_ts, into_task, make_cap, package_cwd, packages_for, posix, relative_path_from_package,
-    select, source_tasks as js_source_tasks, tool, unavailable, Capability,
+    build_js_ts, into_task, make_cap, package_cwd, packages_for, posix, select,
+    source_tasks as js_source_tasks, tool, unavailable, Capability,
 };
 use crate::config::schema::Config;
 use crate::model::{Language, Package, Project, Requirement, Task, TaskKind, Tool};
