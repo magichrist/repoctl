@@ -382,6 +382,15 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("".to_string());
     lines.push("Fixes #12".to_string());
     lines.push("".to_string());
+    lines.push("## GitHub issues".to_string());
+    lines.push("".to_string());
+    lines.push("1. Search existing issues for the repo; if one matches, link it.".to_string());
+    lines.push("2. If none exists, open one with:".to_string());
+    lines.push("   - Title: conventional-commit style summary".to_string());
+    lines.push("   - Body: what, why, how tested, linked issue(s)".to_string());
+    lines.push("   - Tags: related issue numbers, or leave empty if none".to_string());
+    lines.push("3. Publish the issue.".to_string());
+    lines.push("".to_string());
     lines.push("## PR checklist".to_string());
     lines.push("".to_string());
     lines.push("Before opening a pull request, confirm every item:".to_string());
@@ -458,6 +467,11 @@ fn write_agents_skill_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("3. `repoctl check` then `repoctl test` on every change".to_string());
     lines.push("4. `repoctl commit-gate -m \"feat(scope): subject\"` before commit".to_string());
     lines.push("5. `repoctl verify` before release".to_string());
+    lines.push("".to_string());
+    lines.push("## GitHub issues".to_string());
+    lines.push("1. Search existing issues; link if one matches.".to_string());
+    lines.push("2. If none: title = conventional-commit summary; body = what/why/how tested/linked issue(s).".to_string());
+    lines.push("3. Tags: related issue numbers, or leave empty if none. Publish the issue.".to_string());
     lines.push("".to_string());
     lines.push("Never mutate `.repoctl/` or `baseline.json` directly; use `--refresh`".to_string());
     lines.push("to rebuild the baseline. Never silently skip missing required tools.".to_string());
