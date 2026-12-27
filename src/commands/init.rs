@@ -371,43 +371,17 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("".to_string());
     lines.push("## How to create a pull request".to_string());
     lines.push("".to_string());
-    lines.push("1. Create a feature branch from the default branch:".to_string());
-    lines.push("   ```sh".to_string());
-    lines.push("   git checkout main".to_string());
-    lines.push("   git pull".to_string());
-    lines.push("   git checkout -b feat/your-feature-name".to_string());
-    lines.push("   ```".to_string());
-    lines.push(
-        "2. Implement your change, following the During implementation section above.".to_string(),
-    );
-    lines.push("3. Commit with a conventional message:".to_string());
-    lines.push("   ```sh".to_string());
-    lines.push("   git add -A".to_string());
-    lines.push("   git commit -m feat(scope): your subject".to_string());
-    lines.push("   ```".to_string());
-    lines.push("4. Push the branch:".to_string());
-    lines.push("   ```sh".to_string());
-    lines.push("   git push origin feat/your-feature-name".to_string());
-    lines.push("   ```".to_string());
-    lines.push("5. Open a pull request against the default branch.".to_string());
-    lines.push("6. Fill in the PR title and body using the format above.".to_string());
-    lines.push("7. Complete the PR checklist and request review.".to_string());
+    lines.push("1. `git checkout main && git pull && git checkout -b feat/your-name`".to_string());
+    lines.push("2. Implement, then `git add -A && git commit -m feat(scope): subject`".to_string());
+    lines.push("3. `git push origin feat/your-name`".to_string());
+    lines.push("4. Open a PR against the default branch; fill title/body per the format above." .to_string());
+    lines.push("5. Complete the PR checklist and request review.".to_string());
     lines.push("".to_string());
     lines.push("## How to pull / update a branch".to_string());
     lines.push("".to_string());
-    lines.push(
-        "To update your feature branch with the latest default branch:".to_string(),
-    );
-    lines.push("".to_string());
-    lines.push("   ```sh".to_string());
-    lines.push("   git checkout main".to_string());
-    lines.push("   git pull".to_string());
-    lines.push("   git checkout feat/your-feature-name".to_string());
-    lines.push("   git merge main   # or: git rebase main".to_string());
-    lines.push("   ```".to_string());
-    lines.push(
-        "Resolve any conflicts, re-run the test suite, then push again.".to_string(),
-    );
+    lines.push("1. `git checkout main && git pull`".to_string());
+    lines.push("2. `git checkout feat/your-name && git merge main` (or `git rebase main`)".to_string());
+    lines.push("3. Resolve conflicts, re-run tests, push again.".to_string());
     lines.push("".to_string());
 
     std::fs::create_dir_all(path.parent().unwrap())?;
