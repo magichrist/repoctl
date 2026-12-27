@@ -101,19 +101,37 @@ fn cli_help_and_version() {
 }
 
 #[test]
-fn init_creates_agents_md_and_preserves_existing() {
+fn init_creates_all_files_and_preserves_existing() {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
     let out = run(root, &["init", "--format", "json"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
-    assert_eq!(json["created"].as_array().unwrap().len(), 1);
-    assert_eq!(json["created"][0], "AGENTS.md");
+    assert_eq!(json["created"].as_array().unwrap().len(), 5);
+    let created: Vec<String> = json["created"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    assert!(created.contains(&".repoctl/config.yaml".to_string()));
+    assert!(created.contains(&".repoctl/policies.yaml".to_string()));
+    assert!(created.contains(&".repoctl/baseline.json".to_string()));
+    assert!(created.contains(&"docs/invariants.md".to_string()));
+    assert!(created.contains(&"AGENTS.md".to_string()));
+    assert!(root.join(".repoctl/config.yaml").is_file());
+    assert!(root.join(".repoctl/policies.yaml").is_file());
+    assert!(root.join(".repoctl/baseline.json").is_file());
+    assert!(root.join("docs/invariants.md").is_file());
     assert!(root.join("AGENTS.md").is_file());
-    assert!(
-        !root.join(".repoctl").exists(),
-        "init must not create .repoctl/"
-    );
+
+    // Verify detected_languages field exists (may be empty for empty dir)
+    let _detected: Vec<String> = json["detected_languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
 
     let before = snapshot_files(root);
     let out = run(root, &["init"]);
