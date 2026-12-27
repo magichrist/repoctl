@@ -1,0 +1,27 @@
+version: 1
+project:
+  name: example
+  languages: auto
+detection:
+  enabled: true
+  supported: [python, javascript, typescript, rust]
+  monorepo: true
+  classify_generated: true
+paths:
+  source: auto
+  tests: auto
+  exclude: [.git, .venv, venv, node_modules, target, dist, build]
+tools:
+  python: {formatter: ruff, linter: ruff, typechecker: pyright, tester: pytest}
+  javascript: {formatter: prettier, linter: eslint, tester: auto}
+  typescript: {formatter: prettier, linter: eslint, typechecker: tsc, tester: auto}
+  rust: {formatter: rustfmt, linter: clippy, typechecker: cargo-check, tester: cargo}
+agents:
+  enabled: true
+  instruction_file: AGENTS.md
+  require_plan: true
+  require_final_verification: true
+workflow:
+  incremental_tests: true
+  full_verification_on_release: true
+  max_parallel_tasks: 4

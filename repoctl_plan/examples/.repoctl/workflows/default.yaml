@@ -1,0 +1,10 @@
+version: 1
+workflows:
+  check:
+    tasks: [format-check, lint, typecheck, config-validate]
+  test:
+    tasks: [unit-tests, integration-tests]
+  verify:
+    tasks: [format-check, lint, typecheck, unit-tests, integration-tests, build, architecture, security, documentation, kaizen-strict]
+  commit-gate:
+    tasks: [git-diff, secret-scan, changed-file-policies, affected-tests, kaizen-ratchet]

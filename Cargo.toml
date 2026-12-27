@@ -1,0 +1,44 @@
+[package]
+name = "repoctl"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Local-first Rust CLI for repository engineering across Python, JavaScript, TypeScript, and Rust"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "repoctl"
+path = "src/main.rs"
+
+[lib]
+name = "repoctl"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.6", features = ["derive"] }
+hex = "0.4"
+indexmap = { version = "2.15", features = ["serde"] }
+regex = "1.13"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+sha2 = "0.10"
+thiserror = "2.0"
+toml = "0.8"
+which = "6.0"
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[[test]]
+name = "smoke"
+path = "tests/cli/smoke.rs"
+
+[[test]]
+name = "fixtures"
+path = "tests/cli/fixtures.rs"
+
+[profile.release]
+lto = "thin"
+strip = true

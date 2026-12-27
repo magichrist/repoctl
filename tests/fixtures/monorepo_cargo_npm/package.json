@@ -1,0 +1,1 @@
+{"name": "root-ws", "private": true, "workspaces": ["packages/*"]}

@@ -1,0 +1,31 @@
+version: 1
+architecture:
+  ownership_file: docs/ownership.yaml
+  reject_circular_dependencies: true
+  enforce_boundaries: true
+invariants:
+  file: docs/invariants.md
+  enforce: true
+complexity:
+  max_cyclomatic: 10
+  max_function_lines: 80
+  max_file_lines: 800
+  exclusions: []
+git:
+  conventional_commits: true
+  max_subject_length: 72
+  max_subject_words: 10
+  inspect_staged_and_unstaged: true
+  reject_secrets: true
+documentation:
+  check_public_api: true
+  detect_config_drift: true
+security:
+  secret_scan: true
+  dependency_audit: true
+  static_analysis: true
+kaizen:
+  enabled: true
+  ratchet: true
+  reject_new_violations: true
+  strict_on_commit: true

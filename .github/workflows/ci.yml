@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: Format, lint, tests, docs, security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy (all targets, all features)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Tests (all targets)
+        run: cargo test --all-targets
+
+      - name: Doc tests
+        run: cargo test --doc
+
+      - name: CLI smoke tests
+        run: |
+          cargo build --release
+          ./target/release/repoctl --version
+          ./target/release/repoctl detect
+          ./target/release/repoctl inspect
+          ./target/release/repoctl doctor || test "$?" -eq 3
+          ./target/release/repoctl agent
+
+      - name: Dependency audit
+        run: |
+          cargo install cargo-audit --locked || true
+          if command -v cargo-audit >/dev/null 2>&1; then cargo audit; fi
+
+      - name: Secret scan
+        run: |
+          if command -v gitleaks >/dev/null 2>&1; then
+            gitleaks detect --no-banner --redact
+          else
+            echo "gitleaks not installed; skipping secret scan"
+          fi
+
+  cross-platform:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --all-targets
+      - name: Test
+        run: cargo test --all-targets

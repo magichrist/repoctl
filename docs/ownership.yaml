@@ -1,0 +1,28 @@
+version: 1
+owners:
+  - path: src/*.rs
+    owner: core
+  - path: src/cli/**
+    owner: cli
+  - path: src/commands/**
+    owner: orchestration
+  - path: src/config/**
+    owner: configuration
+  - path: src/project/**
+    owner: discovery
+  - path: src/execution/**
+    owner: execution
+  - path: src/adapters/**
+    owner: adapters
+  - path: src/policy/**
+    owner: policy
+  - path: src/kaizen/**
+    owner: kaizen
+  - path: src/git/**
+    owner: git-integration
+  - path: src/agent/**
+    owner: agent-readiness
+  - path: src/report/**
+    owner: reporting
+  - path: tests/**
+    owner: quality-assurance

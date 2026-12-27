@@ -1,0 +1,50 @@
+# Optional GitHub Actions template for repositories managed by repoctl.
+# Copy to .github/workflows/repoctl.yml and ensure `repoctl` is available on PATH.
+name: repoctl
+
+on:
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+jobs:
+  doctor:
+    name: Toolchain doctor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install repoctl
+        # Pin a version in production, e.g. cargo install repoctl --version X.Y.Z --locked
+        run: cargo install repoctl --locked
+      - name: Check required tools
+        run: repoctl doctor --format json
+
+  verify-pr:
+    name: Verification (PR, path-filtered)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install repoctl
+        # Pin a version in production, e.g. cargo install repoctl --version X.Y.Z --locked
+        run: cargo install repoctl --locked
+      - name: Verify
+        run: repoctl verify --format json
+
+  verify:
+    name: Full verification (main/release)
+    runs-on: ubuntu-latest
+    # Never apply path filters to main or release: full verification is authoritative.
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install repoctl
+        # Pin a version in production, e.g. cargo install repoctl --version X.Y.Z --locked
+        run: cargo install repoctl --locked
+      - name: Verify
+        run: repoctl verify --format json

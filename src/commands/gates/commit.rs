@@ -1,0 +1,178 @@
+//! `repoctl commit-gate` — validate pending Git changes before commit.
+
+use crate::commands::gates::shared::{
+    findings_as_diagnostics, reported_only_diagnostics, run_task_list, select_test_tasks,
+};
+use crate::commands::{emit, finish_run, show_run, synthetic_result, Context};
+use crate::error::{Diagnostic, Result, Severity, EXIT_OK};
+use crate::git;
+use crate::kaizen::ratchet;
+use crate::model::{findings_to_diagnostics, OutputFormat, RunStatus, TaskKind, TaskStatus};
+
+#[allow(clippy::too_many_arguments)]
+pub fn commit_gate(
+    ctx: &Context,
+    message: Option<&str>,
+    allow_new_violations: bool,
+    format: OutputFormat,
+    verbose: bool,
+    quiet: bool,
+    no_color: bool,
+) -> Result<i32> {
+    if !git::is_git_repo(&ctx.root) {
+        return Err(crate::error::RepoctlError::UnsupportedProject(
+            "commit-gate requires a Git repository".into(),
+        ));
+    }
+    let git_report = ctx.git_report(message)?;
+    let changed = git_report.all_changed_paths();
+    let mut results = Vec::new();
+    let mut extra_diags = Vec::new();
+    let mut skipped = Vec::new();
+
+    // 1. Commit message validation.
+    if let Some(msg) = message {
+        let errors = crate::policy::git::validate_commit_message(msg, &ctx.policies.git);
+        let passed = errors.is_empty();
+        let diags: Vec<Diagnostic> = errors
+            .iter()
+            .map(|e| {
+                let mut d = Diagnostic::policy("GIT001", e.clone());
+                d.severity = Severity::High;
+                d
+            })
+            .collect();
+        extra_diags.extend(diags.clone());
+        results.push(synthetic_result(
+            "git-message",
+            "commit message",
+            TaskKind::GitDiff,
+            passed,
+            if passed {
+                "commit message valid".into()
+            } else {
+                errors.join("; ")
+            },
+            diags,
+        ));
+    } else {
+        skipped.push("commit message validation (no --message supplied)".to_string());
+    }
+
+    // 2. Secret and prohibited-file scan on changed paths.
+    let mut secret_diags = Vec::new();
+    for path in &changed {
+        if crate::policy::git::is_prohibited_path(path, &ctx.policies.git)
+            && ctx.policies.git.reject_secrets
+        {
+            let mut d = Diagnostic::policy(
+                "KZN-GIT-PROHIBITED",
+                format!("prohibited file staged or changed: {path}"),
+            )
+            .with_path(path.clone());
+            d.severity = Severity::Critical;
+            secret_diags.push(d);
+        }
+        let full = ctx.root.join(path);
+        if full.is_file() {
+            let bytes = std::fs::read(&full).unwrap_or_default();
+            if bytes.len() <= 2 * 1024 * 1024 && crate::project::scanner::is_binary(&bytes) {
+                let mut d = Diagnostic::policy(
+                    "KZN-GIT-BINARY",
+                    format!("accidental binary file in change: {path}"),
+                )
+                .with_path(path.clone());
+                d.severity = Severity::Medium;
+                secret_diags.push(d);
+            } else if let Ok(content) = String::from_utf8(bytes) {
+                let findings = crate::policy::git::scan_content(path, &content, &ctx.policies);
+                secret_diags.extend(findings_to_diagnostics(&findings, true));
+            }
+        }
+    }
+    extra_diags.extend(secret_diags.clone());
+    results.push(synthetic_result(
+        "git-secret-scan",
+        "secret and prohibited-file scan",
+        TaskKind::SecretScan,
+        secret_diags.is_empty(),
+        format!("scanned {} changed path(s)", changed.len()),
+        secret_diags,
+    ));
+
+    // 3. Changed-file invariants, architecture, and Kaizen ratchet.
+    let kreport = ratchet::evaluate(
+        &ctx.root,
+        &ctx.project,
+        &ctx.config,
+        &ctx.policies,
+        Some(&changed),
+    )?;
+    results.push(synthetic_result(
+        "changed-file-policies",
+        "changed-file invariants and architecture",
+        TaskKind::ChangedFilePolicies,
+        kreport.passed || allow_new_violations,
+        format!(
+            "new={} baseline={} fixed={}",
+            kreport.new_violations, kreport.baseline_count, kreport.fixed_violations
+        ),
+        if allow_new_violations {
+            reported_only_diagnostics(&kreport)
+        } else {
+            findings_as_diagnostics(&kreport)
+        },
+    ));
+    if !kreport.passed {
+        if allow_new_violations {
+            results.push(synthetic_result(
+                "kaizen-ratchet",
+                "Kaizen ratchet (violations allowed but reported)",
+                TaskKind::KaizenRatchet,
+                true,
+                format!(
+                    "new={} baseline={} fixed={} (allowed by --allow-new-violations)",
+                    kreport.new_violations, kreport.baseline_count, kreport.fixed_violations
+                ),
+                reported_only_diagnostics(&kreport),
+            ));
+        } else {
+            results.push(crate::commands::kaizen_task(
+                "kaizen-ratchet",
+                "Kaizen ratchet",
+                &kreport,
+                true,
+            ));
+        }
+    }
+
+    // 4. Affected tests with deterministic fallback.
+    let (test_tasks, _full, reason) = select_test_tasks(ctx, Some(&changed));
+    if test_tasks.is_empty() {
+        skipped.push("affected tests (no test tasks configured for detected languages)".into());
+    } else {
+        let test_results = run_task_list(ctx, "commit-gate", test_tasks)?;
+        for r in &test_results {
+            if r.status == TaskStatus::Skipped {
+                skipped.push(format!("{} (skipped)", r.label));
+            }
+        }
+        results.extend(test_results);
+    }
+    if format == OutputFormat::Human && verbose && !quiet {
+        emit(format!("commit-gate test selection: {reason}"), true);
+    }
+
+    let mut report = finish_run("commit-gate", ctx, results, extra_diags);
+    let code = show_run(&report, format, verbose, quiet, no_color)?;
+    if !skipped.is_empty() && format == OutputFormat::Human && !quiet {
+        emit("Skipped checks:".to_string(), true);
+        for item in &skipped {
+            emit(format!("  - {item}"), true);
+        }
+    }
+    if code != EXIT_OK {
+        report.status = RunStatus::Failed;
+    }
+    Ok(code)
+}
