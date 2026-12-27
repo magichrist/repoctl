@@ -511,11 +511,7 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
 
 /// Create tasks for Python detected only via source files (no package
 /// manifest). Uses default tools from config and the given source roots.
-pub fn source_tasks(
-    project: &Project,
-    config: &Config,
-    source_roots: &[String],
-) -> Vec<Task> {
+pub fn source_tasks(project: &Project, config: &Config, source_roots: &[String]) -> Vec<Task> {
     let mut tasks = Vec::new();
     let cwd = ".".to_string();
     let label_prefix = String::new();
@@ -575,9 +571,7 @@ pub fn source_tasks(
         },
     );
     if !matches!(formatter.as_str(), "ruff" | "black") {
-        cap.unavailable_reason = Some(format!(
-            "Unknown configured Python formatter '{formatter}'"
-        ));
+        cap.unavailable_reason = Some(format!("Unknown configured Python formatter '{formatter}'"));
     }
     tasks.push(into_task(cap));
 
@@ -640,9 +634,7 @@ pub fn source_tasks(
         },
     );
     if !matches!(linter.as_str(), "ruff" | "flake8" | "pylint") {
-        cap.unavailable_reason = Some(format!(
-            "Unknown configured Python linter '{linter}'"
-        ));
+        cap.unavailable_reason = Some(format!("Unknown configured Python linter '{linter}'"));
     }
     tasks.push(into_task(cap));
 
@@ -759,9 +751,7 @@ pub fn source_tasks(
         },
     );
     if !matches!(resolved_tester.as_str(), "pytest" | "unittest") {
-        cap.unavailable_reason = Some(format!(
-            "Unknown configured Python test runner '{tester}'"
-        ));
+        cap.unavailable_reason = Some(format!("Unknown configured Python test runner '{tester}'"));
     }
     tasks.push(into_task(cap));
 

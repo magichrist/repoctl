@@ -48,8 +48,7 @@ pub fn tasks(project: &Project, config: &Config) -> Vec<Task> {
             // right directories instead of the whole repo.
             let source_roots = source_roots_for_language(project, language);
             if !source_roots.is_empty() {
-                let mut lang_tasks =
-                    source_based_tasks(project, config, language, &source_roots);
+                let mut lang_tasks = source_based_tasks(project, config, language, &source_roots);
                 all.append(&mut lang_tasks);
             }
         }

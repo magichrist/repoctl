@@ -17,6 +17,15 @@ pub fn tasks(project: &Project, config: &Config) -> Vec<Task> {
     build(project, config).into_iter().map(into_task).collect()
 }
 
+fn relative_to_pkg(pkg_cwd: &str, root_relative: &str) -> String {
+    if pkg_cwd == "." || pkg_cwd.is_empty() {
+        return root_relative.to_string();
+    }
+    let depth = pkg_cwd.split('/').filter(|s| !s.is_empty()).count();
+    let prefix = "../".repeat(depth);
+    format!("{prefix}{root_relative}")
+}
+
 /// Locate a `tsconfig.json` for a package, first inside the package and then at
 /// the repository root. Returns the path relative to the package cwd.
 fn find_tsconfig(project: &Project, pkg_cwd: &str) -> Option<String> {
@@ -32,12 +41,12 @@ fn find_tsconfig(project: &Project, pkg_cwd: &str) -> Option<String> {
     for file in &project.files {
         let normalized = posix(&file.path).trim_start_matches('/').to_string();
         if normalized == local || normalized.ends_with(&format!("/{local}")) {
-            return Some(relative_path_from_package(pkg_cwd, &local));
+            return Some("tsconfig.json".to_string());
         }
     }
 
     if project.root.join("tsconfig.json").is_file() {
-        return Some(relative_path_from_package(pkg_cwd, "tsconfig.json"));
+        return Some(relative_to_pkg(pkg_cwd, "tsconfig.json"));
     }
     None
 }
@@ -179,8 +188,7 @@ pub(crate) fn source_tasks(
     match find_tsconfig(project, ".") {
         Some(tsconfig) => {
             cap.tool.args = vec!["--noEmit".to_string(), "-p".to_string(), tsconfig];
-            cap.tool.purpose =
-                "Type-check TypeScript without emitting files".to_string();
+            cap.tool.purpose = "Type-check TypeScript without emitting files".to_string();
         }
         None => {
             cap.tool.requirement = Requirement::Unavailable;

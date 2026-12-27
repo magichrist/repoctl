@@ -46,8 +46,13 @@ pub(crate) fn source_tasks(
     };
 
     // Helper to build a Tool directly.
-    let mk_tool = |name: &str, command: &str, args: Vec<String>, requirement: Requirement,
-                   purpose: &str, hint: &str| -> Tool {
+    let mk_tool = |name: &str,
+                   command: &str,
+                   args: Vec<String>,
+                   requirement: Requirement,
+                   purpose: &str,
+                   hint: &str|
+     -> Tool {
         Tool {
             name: name.to_string(),
             command: command.to_string(),
@@ -278,6 +283,55 @@ pub(crate) fn relative_path_from_package(pkg_cwd: &str, path: &str) -> String {
     }
 }
 
+fn manifest_test_runner(project: &Project, pkg: &Package) -> Option<String> {
+    for dep in &pkg.dependencies {
+        match dep.as_str() {
+            "vitest" => return Some("vitest".to_string()),
+            "jest" | "@jest/core" => return Some("jest".to_string()),
+            "mocha" => return Some("mocha".to_string()),
+            _ => {}
+        }
+    }
+    let manifest = if pkg.manifest.is_empty() {
+        "package.json".to_string()
+    } else {
+        pkg.manifest.clone()
+    };
+    let path = project.root.join(&manifest);
+    let content = std::fs::read_to_string(path).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&content).ok()?;
+    if let Some(test_script) = json
+        .get("scripts")
+        .and_then(|s| s.get("test"))
+        .and_then(|v| v.as_str())
+    {
+        let s = test_script.to_lowercase();
+        if s.contains("vitest") {
+            return Some("vitest".to_string());
+        }
+        if s.contains("jest") {
+            return Some("jest".to_string());
+        }
+        if s.contains("mocha") {
+            return Some("mocha".to_string());
+        }
+    }
+    for key in ["devDependencies", "dependencies"] {
+        if let Some(deps) = json.get(key).and_then(|v| v.as_object()) {
+            if deps.contains_key("vitest") {
+                return Some("vitest".to_string());
+            }
+            if deps.contains_key("jest") || deps.contains_key("@jest/core") {
+                return Some("jest".to_string());
+            }
+            if deps.contains_key("mocha") {
+                return Some("mocha".to_string());
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn select(config: &Config, language: Language, key: &str, default: &str) -> String {
     config
         .tools
@@ -383,48 +437,105 @@ pub(crate) fn detect_package_manager(_project: &Project, pkg: &Package) -> Strin
 }
 
 pub(crate) fn audit_cap(
-    _pkg: &Package,
-    _language: Language,
+    pkg: &Package,
+    language: Language,
     audit: &str,
     pm: &str,
 ) -> (Capability, bool) {
-    let (cmd, args) = match audit {
-        "npm-audit" => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+    let (cmd, args, tool_name) = match audit {
+        "npm-audit" => (
+            "npm".to_string(),
+            vec!["audit".to_string(), "--audit-level=high".to_string()],
+            "npm-audit".to_string(),
+        ),
         "npm" => match pm {
-            "npm" => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
-            "pnpm" => ("pnpm".to_string(), vec!["audit".to_string()]),
-            "yarn" => ("yarn".to_string(), vec!["audit".to_string()]),
-            "bun" => ("bun".to_string(), vec!["audit".to_string()]),
-            _ => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+            "pnpm" => (
+                "pnpm".to_string(),
+                vec!["audit".to_string()],
+                "pnpm-audit".to_string(),
+            ),
+            "yarn" => (
+                "yarn".to_string(),
+                vec!["audit".to_string()],
+                "yarn-audit".to_string(),
+            ),
+            "bun" => (
+                "bun".to_string(),
+                vec!["audit".to_string()],
+                "bun-audit".to_string(),
+            ),
+            _ => (
+                "npm".to_string(),
+                vec!["audit".to_string(), "--audit-level=high".to_string()],
+                "npm-audit".to_string(),
+            ),
         },
-        "pnpm-audit" | "pnpm" => ("pnpm".to_string(), vec!["audit".to_string()]),
-        "yarn-audit" | "yarn" => ("yarn".to_string(), vec!["audit".to_string()]),
-        "bun-audit" | "bun" => ("bun".to_string(), vec!["audit".to_string()]),
+        "pnpm-audit" | "pnpm" => (
+            "pnpm".to_string(),
+            vec!["audit".to_string()],
+            "pnpm-audit".to_string(),
+        ),
+        "yarn-audit" | "yarn" => (
+            "yarn".to_string(),
+            vec!["audit".to_string()],
+            "yarn-audit".to_string(),
+        ),
+        "bun-audit" | "bun" => (
+            "bun".to_string(),
+            vec!["audit".to_string()],
+            "bun-audit".to_string(),
+        ),
         "auto" => match pm {
-            "npm" => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
-            "pnpm" => ("pnpm".to_string(), vec!["audit".to_string()]),
-            "yarn" => ("yarn".to_string(), vec!["audit".to_string()]),
-            "bun" => ("bun".to_string(), vec!["audit".to_string()]),
-            _ => ("npm".to_string(), vec!["audit".to_string(), "--audit-level=high".to_string()]),
+            "pnpm" => (
+                "pnpm".to_string(),
+                vec!["audit".to_string()],
+                "pnpm-audit".to_string(),
+            ),
+            "yarn" => (
+                "yarn".to_string(),
+                vec!["audit".to_string()],
+                "yarn-audit".to_string(),
+            ),
+            "bun" => (
+                "bun".to_string(),
+                vec!["audit".to_string()],
+                "bun-audit".to_string(),
+            ),
+            _ => (
+                "npm".to_string(),
+                vec!["audit".to_string(), "--audit-level=high".to_string()],
+                "npm-audit".to_string(),
+            ),
         },
-        _ => ("npm".to_string(), vec!["audit".to_string()]),
+        _ => (
+            "npm".to_string(),
+            vec!["audit".to_string(), "--audit-level=high".to_string()],
+            "npm-audit".to_string(),
+        ),
+    };
+    let cwd = package_cwd(pkg);
+    let label_suffix = if pkg.root == "." {
+        String::new()
+    } else {
+        format!(" ({})", pkg.root)
     };
     (
         Capability {
             tool: Tool {
-                name: "audit".to_string(),
+                name: tool_name,
                 command: cmd,
                 args,
                 version_args: None,
                 requirement: Requirement::Optional,
-                language: Some(Language::JavaScript),
-                purpose: "Audit JavaScript dependencies".to_string(),
-                install_hint: "Install npm".to_string(),
+                language: Some(language),
+                purpose: format!("{language} dependency audit"),
+                install_hint: "Install the configured package manager (npm/pnpm/yarn/bun)."
+                    .to_string(),
             },
             kind: TaskKind::DependencyAudit,
-            id: "javascript:.:dependency-audit".to_string(),
-            label: "JavaScript dependency audit".to_string(),
-            cwd: ".".to_string(),
+            id: format!("{}:{cwd}:dependency-audit", language.as_str()),
+            label: format!("{language} dependency audit{label_suffix}"),
+            cwd,
             unavailable_reason: None,
         },
         true,
@@ -602,24 +713,20 @@ pub(crate) fn build_js_ts(
                 "Use TypeScript or configure a TypeScript package for type checking.",
             ),
         );
-        cap.unavailable_reason = Some(
-            "JavaScript type checking unavailable".to_string(),
-        );
+        cap.unavailable_reason = Some("JavaScript type checking unavailable".to_string());
         caps.push(cap);
 
         // Test runner.
         let tester = select(config, language, "tester", "auto");
+        let local_vitest = project.root.join("node_modules/.bin/vitest");
+        let manifest_runner = manifest_test_runner(project, &pkg);
         let resolved_tester = if tester == "auto" {
-            // Prefer a local node_modules/.bin/vitest over PATH resolution.
-            let local_vitest = project.root.join("node_modules/.bin/vitest");
             if local_vitest.is_file() {
-                "./node_modules/.bin/vitest".to_string()
-            } else if pkg.dependencies.iter().any(|d| d == "vitest") {
                 "vitest".to_string()
+            } else if let Some(r) = manifest_runner.clone() {
+                r
             } else if which::which("vitest").is_ok() {
                 "vitest".to_string()
-            } else if pkg.dependencies.iter().any(|d| d == "jest") {
-                "jest".to_string()
             } else if which::which("jest").is_ok() {
                 "jest".to_string()
             } else {
@@ -627,6 +734,11 @@ pub(crate) fn build_js_ts(
             }
         } else {
             tester.clone()
+        };
+        let vitest_cmd = if tester == "auto" && local_vitest.is_file() {
+            "./node_modules/.bin/vitest".to_string()
+        } else {
+            "vitest".to_string()
         };
         let mut cap = make_cap(
             &pkg,
@@ -637,7 +749,7 @@ pub(crate) fn build_js_ts(
             match resolved_tester.as_str() {
                 "vitest" => tool(
                     language,
-                    resolved_tester.as_str(),
+                    vitest_cmd.as_str(),
                     vec!["run".to_string()],
                     Requirement::Required,
                     "Run tests with Vitest",

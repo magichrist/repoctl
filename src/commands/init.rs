@@ -13,7 +13,7 @@ use crate::config::schema::{
     default_excludes, AutoOrPaths, Config, DetectionConfig, LanguagesSetting, PathsConfig,
     Policies, ToolSelection,
 };
-use crate::error::{EXIT_OK, Result};
+use crate::error::{Result, EXIT_OK};
 use crate::model::{Language, OutputFormat};
 use crate::project;
 
@@ -129,120 +129,165 @@ fn write_baseline_json(root: &Path) -> Result<String> {
     Ok(".repoctl/baseline.json".to_string())
 }
 
-/// Generate `docs/invariants.md` based on detected languages.
-fn write_invariants_md(root: &Path, detected: &[Language]) -> Result<String> {
+/// Generate `docs/invariants.md` in the normative format — architecture
+/// invariants and review bar.
+fn write_invariants_md(root: &Path) -> Result<String> {
     let path = root.join("docs/invariants.md");
     let mut lines: Vec<String> = Vec::new();
-    lines.push("# Repository Invariants".to_string());
+    lines.push("# Architecture invariants and review bar".to_string());
+    lines.push("".to_string());
+    lines.push("Status: normative".to_string());
     lines.push("".to_string());
     lines.push(
-        "Executable invariants checked by repoctl (see plans/06-kaizen.md and".to_string(),
+        "Enforce rules with types, `src/cli/`, `src/commands/`, `src/policy/`, and CI diff"
+            .to_string(),
     );
     lines.push(
-        "plans/05-configuration.md). Each has a stable rule ID and is enforced by".to_string(),
-    );
-    lines.push(
-        "the policy engine during check, verify, and commit-gate.".to_string(),
+        "ratchets first; keep prose here to locate owners or guide review judgment.".to_string(),
     );
     lines.push("".to_string());
-
-    if detected.contains(&Language::Python) {
-        lines.push("## Python".to_string());
-        lines.push("- [INV-PY-001] forbid shell execution: Command.new(sh) and".to_string());
-        lines.push(
-            "  Command.new(bash) are prohibited in Python source. Use".to_string(),
-        );
-        lines.push(
-            "  subprocess.run with argument lists instead.".to_string(),
-        );
-        lines.push("- [INV-PY-002] require type hints: public functions must have".to_string());
-        lines.push(
-            "  parameter and return type annotations.".to_string(),
-        );
-        lines.push(
-            "- [INV-PY-003] forbid bare except: except: without an exception".to_string(),
-        );
-        lines.push(
-            "  type is prohibited; use except Exception: or a specific type.".to_string(),
-        );
-        lines.push("".to_string());
-    }
-    if detected.contains(&Language::JavaScript) || detected.contains(&Language::TypeScript) {
-        lines.push("## JavaScript / TypeScript".to_string());
-        lines.push(
-            "- [INV-JS-001] forbid shell execution: child_process.exec with".to_string(),
-        );
-        lines.push(
-            "  string interpolation is prohibited. Use execFile with argument lists.".to_string(),
-        );
-        lines.push(
-            "- [INV-JS-002] forbid eval and Function constructor: dynamic code".to_string(),
-        );
-        lines.push("  evaluation is prohibited.".to_string());
-        if detected.contains(&Language::TypeScript) {
-            lines.push(
-                "- [INV-TS-001] forbid any on public APIs: exported functions".to_string(),
-            );
-            lines.push("  and types must have explicit type annotations.".to_string());
-            lines.push(
-                "- [INV-TS-002] require tsconfig.json strict mode: strict: true".to_string(),
-            );
-            lines.push(
-                "  must be set in tsconfig.json.".to_string(),
-            );
-        }
-        lines.push("".to_string());
-    }
-    if detected.contains(&Language::Rust) {
-        lines.push("## Rust".to_string());
-        lines.push("- [INV-RS-001] forbid shell execution: Command.new(sh) and".to_string());
-        lines.push(
-            "  Command.new(bash) are prohibited. Use Command.new with".to_string(),
-        );
-        lines.push(
-            "  argument arrays directly.".to_string(),
-        );
-        lines.push(
-            "- [INV-RS-002] forbid unwrap() in library code: library crates must".to_string(),
-        );
-        lines.push(
-            "  propagate errors with ? or return Result; unwrap is only".to_string(),
-        );
-        lines.push(
-            "  allowed in main, tests, and #[cfg(test)] code.".to_string(),
-        );
-        lines.push("- [INV-RS-003] require Cargo.toml]: a Cargo.toml manifest must".to_string());
-        lines.push("  exist at the crate root.".to_string());
-        lines.push("".to_string());
-    }
-
-    lines.push("## Cross-language".to_string());
-    lines.push("- [INV-ALL-001] no secrets in source: API keys, tokens, private keys,".to_string());
+    lines.push("## Where each rule lives".to_string());
+    lines.push("".to_string());
+    lines.push("Edit each rule in its single owner; never duplicate.".to_string());
+    lines.push("".to_string());
+    lines.push("| Topic | Owner | Entry points |".to_string());
+    lines.push("|---|---|---|".to_string());
     lines.push(
-        "  and secrets must not be committed to source. Use environment variables".to_string(),
-    );
-    lines.push("  or a secret store.".to_string());
-    lines.push(
-        "- [INV-ALL-002] no prohibited binaries: compiled artifacts (.o, .so,".to_string(),
+        "| CLI commands, orchestration | `src/cli/`, `src/commands/` | `repoctl run_command`, `repoctl dispatch` |".to_string(),
     );
     lines.push(
-        "  .dylib, .dll, .exe, .wasm, .pyc, .class) must not be".to_string(),
-    );
-    lines.push("  committed to source.".to_string());
-    lines.push(
-        "- [INV-ALL-003] require AGENTS.md: an AGENTS.md file must exist at".to_string(),
+        "| Language detection, adapters, tools | `src/adapters/` | `tools()`, `tasks()`, `source_tasks()` |".to_string(),
     );
     lines.push(
-        "  the repository root with agent instructions.".to_string(),
+        "| Kaizen rules, baseline, ratchet | `src/kaizen/` | `rules()`, `baseline::load/save`, `ratchet::apply` |".to_string(),
     );
-    lines.push("- [INV-ALL-004] conventional commits: commit messages must follow".to_string());
-    lines.push("  type(scope): subject format (see AGENTS.md for details).".to_string());
+    lines.push(
+        "| Git diff parsing, commit gate | `src/git/` | `diff_report()`, `validate_commit_message()` |".to_string(),
+    );
+    lines.push(
+        "| Agent context packet, validation | `src/agent/` | `context::build()`, `report::validate()` |".to_string(),
+    );
+    lines.push(
+        "| Human/JSON/SARIF reporting | `src/report/` | `render_run()`, `render_kaizen()`, `to_sarif()` |".to_string(),
+    );
+    lines.push(
+        "| Configuration schema, loading, migration | `src/config/` | `Config`, `Policies`, `load_config()`, `migrate_yaml_map()` |".to_string(),
+    );
+    lines.push(
+        "| Project scanning, language detection | `src/project/` | `scan()`, `detect_languages()`, `detect_packages()` |".to_string(),
+    );
+    lines.push("| Error classes, diagnostics, exit codes | `src/error.rs` | `RepoctlError`, `Diagnostic`, `EXIT_*` |".to_string());
+    lines.push("| Canonical shared models | `src/model.rs` | `Project`, `Language`, `Task`, `Tool`, `Diagnostic` |".to_string());
+    lines.push("".to_string());
+    lines.push("## Core invariants".to_string());
     lines.push("".to_string());
 
-    lines.push("## Exceptions".to_string());
-    lines.push("Exceptions to an invariant require a scoped entry in".to_string());
-    lines.push(".repoctl/policies.yaml with rule ID, path, reason, owner,".to_string());
-    lines.push("and optional expiry.".to_string());
+    lines.push("- **Stop instead of hacking.** Never duplicate, mirror, or stack".to_string());
+    lines.push(
+        "  workarounds around another module's analysis, parser, table, resolver,".to_string(),
+    );
+    lines.push("  or invariant. Fix the root, or stop and report the gap.".to_string());
+    lines.push("- **No forced merging or surface bloat.** Keep distinct concepts".to_string());
+    lines.push(
+        "  separate. Do not widen `src/` for trivial module-local `const` tables,".to_string(),
+    );
+    lines.push(
+        "  or `pub` types to `pub` for cross-file helpers (prefer free `pub fn`s;".to_string(),
+    );
+    lines.push("  `pub fn Type::method` on a `pub` type only for dot syntax). Keep".to_string());
+    lines.push("  test-only helpers/oracles in `*_tests.rs`.".to_string());
+    lines.push("- **Passive, read-only checks.** `detect`, `inspect`, `doctor`,".to_string());
+    lines.push(
+        "  `check`, and `verify` must never mutate project files; only `--version`".to_string(),
+    );
+    lines.push("  probes are used for tool discovery.".to_string());
+    lines.push(
+        "- **Argument arrays only.** Subprocesses use `Command::new(...).args(...)`;".to_string(),
+    );
+    lines.push("  never shell-interpolated command strings.".to_string());
+    lines.push(
+        "- **Missing required tools fail.** A required executable that is not on".to_string(),
+    );
+    lines.push(
+        "  PATH is a failure (`ErrorClass::MissingTool`, exit 3); optional missing".to_string(),
+    );
+    lines.push("  tools are reported as skipped with a reason, never as passed.".to_string());
+    lines.push("- **No silent baseline mutation.** Baseline refresh is explicit and".to_string());
+    lines.push(
+        "  reviewable; agents cannot bypass failing checks by editing baselines.".to_string(),
+    );
+    lines.push(
+        "- **No new bespoke caches or hand-rolled keys.** Outside the digest/store".to_string(),
+    );
+    lines.push("  owners below, add no persistent cache, sidecar, `*_DOMAIN` const,".to_string());
+    lines.push("  raw hash derive, or custom key-framing helper for compiler caching.".to_string());
+    lines.push("".to_string());
+    lines.push("## Canonical owners".to_string());
+    lines.push("".to_string());
+    lines.push("Check before adding a helper; query live symbols via `cargo doc`.".to_string());
+    lines.push("".to_string());
+    lines.push("| Concern | Owner | Entry points |".to_string());
+    lines.push("|---|---|---|".to_string());
+    lines.push(
+        "| CLI commands, orchestration | `src/cli/`, `src/commands/` | `repoctl run_command`, `repoctl dispatch` |".to_string(),
+    );
+    lines.push(
+        "| Language detection, adapters, tools | `src/adapters/` | `tools()`, `tasks()`, `source_tasks()` |".to_string(),
+    );
+    lines.push(
+        "| Kaizen rules, baseline, ratchet | `src/kaizen/` | `rules()`, `baseline::load/save`, `ratchet::apply` |".to_string(),
+    );
+    lines.push(
+        "| Git diff parsing, commit gate | `src/git/` | `diff_report()`, `validate_commit_message()` |".to_string(),
+    );
+    lines.push(
+        "| Agent context packet, validation | `src/agent/` | `context::build()`, `report::validate()` |".to_string(),
+    );
+    lines.push(
+        "| Human/JSON/SARIF reporting | `src/report/` | `render_run()`, `render_kaizen()`, `to_sarif()` |".to_string(),
+    );
+    lines.push(
+        "| Configuration schema, loading, migration | `src/config/` | `Config`, `Policies`, `load_config()`, `migrate_yaml_map()` |".to_string(),
+    );
+    lines.push(
+        "| Project scanning, language detection | `src/project/` | `scan()`, `detect_languages()`, `detect_packages()` |".to_string(),
+    );
+    lines.push("| Error classes, diagnostics, exit codes | `src/error.rs` | `RepoctlError`, `Diagnostic`, `EXIT_*` |".to_string());
+    lines.push("| Canonical shared models | `src/model.rs` | `Project`, `Language`, `Task`, `Tool`, `Diagnostic` |".to_string());
+    lines.push("".to_string());
+    lines.push("## PR review checklist".to_string());
+    lines.push("".to_string());
+    lines.push(
+        "Judge design first. Leave mechanical syntax, formatting, and visibility".to_string(),
+    );
+    lines.push(
+        "to `cargo fmt`, `cargo clippy`, and CI ratchets (not line-count rules).".to_string(),
+    );
+    lines.push("".to_string());
+    lines.push(
+        "1. **New cache/domain?** Reuses `Stage<R>`, `store_v2`, or an existing pruned".to_string(),
+    );
+    lines.push("   cache (no new sidecar or `*_DOMAIN`)?".to_string());
+    lines.push("2. **New hash/key?** Uses the digest/envelope owner; full 256-bit,".to_string());
+    lines
+        .push("   framed, tagged, order-honest, `stat`-free, non-zero; version bumped".to_string());
+    lines.push("   on input changes?".to_string());
+    lines.push("3. **Duplicate or workaround?** Reuses/extends the canonical owner".to_string());
+    lines.push(
+        "   (fixing roots) instead of copying, mirroring a pass, or force-merging?".to_string(),
+    );
+    lines.push("4. **New/changed `pub` API?** Minimal (no test-only exports, internal".to_string());
+    lines.push(
+        "   `pub` widening, or compat shims; old path deleted with its last caller),".to_string(),
+    );
+    lines.push("   matches style, honest `needs`/`fails`/`///` comments?".to_string());
+    lines.push("5. **New env var/flag/bypass?** Justified (no hidden bypass or".to_string());
+    lines.push("   unimplemented `--help` flag), via `src/config/`, in clap schema?".to_string());
+    lines.push(
+        "6. **Correctness, proof, rent?** Zero soundness bugs or in-diff defects;".to_string(),
+    );
+    lines.push("   complexity pays rent; tests cover it; non-trivial `perf` shows a".to_string());
+    lines.push("   measured before/after win?".to_string());
     lines.push("".to_string());
 
     std::fs::create_dir_all(path.parent().unwrap())?;
@@ -273,28 +318,21 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("## During implementation".to_string());
     lines.push("- Modify the canonical owner; avoid duplicate implementations.".to_string());
     lines.push("- Add/update tests in tests/ for behavior changes.".to_string());
-    lines.push(
-        "- Do not weaken policies or edit baseline files to make checks pass.".to_string(),
-    );
+    lines.push("- Do not weaken policies or edit baseline files to make checks pass.".to_string());
     lines.push(
         "- Never silently skip missing required tools; report skipped checks honestly.".to_string(),
     );
     lines.push("".to_string());
     lines.push("## Before completion".to_string());
-    lines.push(
-        "1. Run focused tests (repoctl test --all or your repo's test command).".to_string(),
-    );
-    lines.push(
-        "2. Run repoctl check and repoctl commit-gate -m <message>.".to_string(),
-    );
+    lines
+        .push("1. Run focused tests (repoctl test --all or your repo's test command).".to_string());
+    lines.push("2. Run repoctl check and repoctl commit-gate -m <message>.".to_string());
     lines.push("3. Inspect the complete Git diff.".to_string());
     lines.push(
         "4. Report changed files, checks/results, skipped checks, and remaining risks.".to_string(),
     );
     lines.push("".to_string());
-    lines.push(
-        "For broad or release-impacting changes, run repoctl verify.".to_string(),
-    );
+    lines.push("For broad or release-impacting changes, run repoctl verify.".to_string());
     lines.push("".to_string());
     lines.push("---".to_string());
     lines.push("".to_string());
@@ -308,9 +346,8 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("  test, build, ci, chore, revert.".to_string());
     lines.push("- scope: the affected area.".to_string());
     lines.push("- subject: imperative mood, max 72 characters, no trailing period.".to_string());
-    lines.push(
-        "- Body (optional): one blank line after the subject, then explain what".to_string(),
-    );
+    lines
+        .push("- Body (optional): one blank line after the subject, then explain what".to_string());
     lines.push("  changed and why.".to_string());
     lines.push("".to_string());
     lines.push("Examples:".to_string());
@@ -324,9 +361,7 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("".to_string());
     lines.push("type(scope): subject".to_string());
     lines.push("".to_string());
-    lines.push(
-        "Follow the title with a blank line and a description covering:".to_string(),
-    );
+    lines.push("Follow the title with a blank line and a description covering:".to_string());
     lines.push("- What the PR changes.".to_string());
     lines.push("- Why it changes it.".to_string());
     lines.push(
@@ -338,9 +373,7 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("feat(gates): honor workflow task ordering".to_string());
     lines.push("".to_string());
     lines.push("Example PR body:".to_string());
-    lines.push(
-        "Honor the optional custom task order in verification gates so teams".to_string(),
-    );
+    lines.push("Honor the optional custom task order in verification gates so teams".to_string());
     lines.push("can define their own gate sequences.".to_string());
     lines.push("".to_string());
     lines.push("- Reorders tasks by workflow name before topological sort.".to_string());
@@ -360,12 +393,8 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     );
     lines.push("- [ ] repoctl check passes on the changed code.".to_string());
     lines.push("- [ ] repoctl commit-gate -m <message> passes.".to_string());
-    lines.push(
-        "- [ ] Policies / baseline were not weakened to make checks pass.".to_string(),
-    );
-    lines.push(
-        "- [ ] Tests were added or updated for the behavior change.".to_string(),
-    );
+    lines.push("- [ ] Policies / baseline were not weakened to make checks pass.".to_string());
+    lines.push("- [ ] Tests were added or updated for the behavior change.".to_string());
     lines.push("- [ ] Complete Git diff was inspected.".to_string());
     lines.push("- [ ] PR title and body follow the format above.".to_string());
     lines.push("".to_string());
@@ -374,13 +403,18 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("1. `git checkout main && git pull && git checkout -b feat/your-name`".to_string());
     lines.push("2. Implement, then `git add -A && git commit -m feat(scope): subject`".to_string());
     lines.push("3. `git push origin feat/your-name`".to_string());
-    lines.push("4. Open a PR against the default branch; fill title/body per the format above." .to_string());
+    lines.push(
+        "4. Open a PR against the default branch; fill title/body per the format above."
+            .to_string(),
+    );
     lines.push("5. Complete the PR checklist and request review.".to_string());
     lines.push("".to_string());
     lines.push("## How to pull / update a branch".to_string());
     lines.push("".to_string());
     lines.push("1. `git checkout main && git pull`".to_string());
-    lines.push("2. `git checkout feat/your-name && git merge main` (or `git rebase main`)".to_string());
+    lines.push(
+        "2. `git checkout feat/your-name && git merge main` (or `git rebase main`)".to_string(),
+    );
     lines.push("3. Resolve conflicts, re-run tests, push again.".to_string());
     lines.push("".to_string());
 
@@ -426,12 +460,18 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
             ".repoctl/policies.yaml",
             Box::new(|root, detected| write_policies_yaml(root, detected)),
         ),
-        (".repoctl/baseline.json", Box::new(|root, _| write_baseline_json(root))),
+        (
+            ".repoctl/baseline.json",
+            Box::new(|root, _| write_baseline_json(root)),
+        ),
         (
             "docs/invariants.md",
-            Box::new(|root, detected| write_invariants_md(root, detected)),
+            Box::new(|root, _detected| write_invariants_md(root)),
         ),
-        ("AGENTS.md", Box::new(|root, detected| write_agents_md(root, detected))),
+        (
+            "AGENTS.md",
+            Box::new(|root, detected| write_agents_md(root, detected)),
+        ),
     ];
 
     // Check for existing files before writing anything.
@@ -472,10 +512,7 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
                     created,
                     conflicts: Vec::new(),
                     preserved: Vec::new(),
-                    detected_languages: detected
-                        .iter()
-                        .map(|l| l.as_str().to_string())
-                        .collect(),
+                    detected_languages: detected.iter().map(|l| l.as_str().to_string()).collect(),
                 })
                 .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?,
                 quiet,
