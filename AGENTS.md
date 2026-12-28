@@ -12,6 +12,7 @@
 - Never silently skip missing required tools; report skipped checks honestly.
 
 ## Before completion
+0. Run `scripts/local-ci.sh` (or `git config core.hooksPath .githooks` once) to catch CI failures locally before pushing.
 1. Run focused tests (`repoctl test --all` or your repo's test command).
 2. Run `repoctl check` and `repoctl commit-gate -m "<message>"`.
 3. Inspect the complete Git diff.

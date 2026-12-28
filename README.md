@@ -45,6 +45,20 @@ Project configuration lives under `.repoctl/`:
 
 See `repoctl_plan/examples/` for a complete example and `repoctl_plan/plans/` for the full design.
 
+## Local pre-push gates
+
+Run `scripts/local-ci.sh` before pushing; it mirrors the GitHub Actions quality gates
+(`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
+`cargo test --all-targets`, `cargo test --doc`, build, and CLI smoke tests). To enforce
+it automatically on every push:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`Cargo.toml` also denies `unsafe` code and clippy `all`/`correctness`/`suspicious` so
+`cargo clippy` catches these locally even without extra flags.
+
 ## CI template
 
 `templates/ci/repoctl.yml` can be copied into a managed repository's `.github/workflows/` to run

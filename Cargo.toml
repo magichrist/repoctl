@@ -42,3 +42,12 @@ path = "tests/cli/fixtures.rs"
 [profile.release]
 lto = "thin"
 strip = true
+
+# Local and CI lint triggers: catch defects before code reaches GitHub Actions.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }

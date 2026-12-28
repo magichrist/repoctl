@@ -442,6 +442,83 @@ fn rust_fixture_full_gates_pass_without_mutation() {
     );
 }
 
+const OPAQUE_CODES: &[&str] = &[
+    "[INV-", "KZN-", "TOOL00", "CFG00", "REL00", "GIT001", "RUN000",
+];
+
+fn assert_no_opaque_codes(text: &str, context: &str) {
+    for code in OPAQUE_CODES {
+        assert!(!text.contains(code), "{context} emitted {code}:\n{text}");
+    }
+}
+
+#[test]
+fn generated_files_are_valid_yaml_and_free_of_opaque_codes() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_git(root);
+    let out = run(root, &["init", "--format", "json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    for (rel, file) in snapshot_files(root) {
+        let text = String::from_utf8_lossy(&file);
+        assert_no_opaque_codes(&text, &rel);
+        if rel.ends_with(".yaml") || rel.ends_with(".yml") {
+            serde_yaml::from_str::<serde_yaml::Value>(&text)
+                .unwrap_or_else(|e| panic!("{rel} is invalid YAML: {e}"));
+        }
+    }
+    let invariants = std::fs::read_to_string(root.join("docs/invariants.md")).unwrap();
+    assert!(invariants.contains("- forbid "), "{invariants}");
+}
+
+#[test]
+fn all_output_formats_emit_descriptions_without_opaque_codes() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_rust_fixture(root);
+    init_git(root);
+    let out = run(root, &["init", "--seed-baseline"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    for cmd in ["check", "verify", "kaizen", "agent"] {
+        for format in ["human", "json", "sarif"] {
+            let out = run(root, &[cmd, "--format", format]);
+            let combined = format!("{}{}", stdout(&out), stderr(&out));
+            assert_no_opaque_codes(&combined, &format!("{cmd} --format {format}"));
+        }
+    }
+}
+
+#[test]
+fn verify_only_checks_detected_languages() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_rust_fixture(root);
+    std::fs::create_dir_all(root.join("tests/fixtures/sample")).unwrap();
+    std::fs::write(
+        root.join("tests/fixtures/sample/package.json"),
+        r#"{"name":"sample","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("tests/fixtures/sample/index.js"),
+        "export const x = 1;\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("tests/fixtures/app.py"), "def f():\n    pass\n").unwrap();
+    init_git(root);
+    let out = run(root, &["init", "--seed-baseline"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    let out = run(root, &["verify"]);
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert!(text.contains("Rust "), "{text}");
+    assert!(!text.contains("javascript "), "{text}");
+    assert!(!text.contains("typescript "), "{text}");
+    assert!(!text.contains("Python "), "{text}");
+}
+
 #[test]
 fn json_and_sarif_formats_are_valid() {
     let tmp = TempDir::new().unwrap();
