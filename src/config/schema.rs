@@ -62,6 +62,10 @@ impl ToolSelection {
     pub fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key).map(String::as_str)
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,9 +139,13 @@ pub fn default_excludes() -> Vec<String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ToolsConfig {
+    #[serde(skip_serializing_if = "ToolSelection::is_empty")]
     pub python: ToolSelection,
+    #[serde(skip_serializing_if = "ToolSelection::is_empty")]
     pub javascript: ToolSelection,
+    #[serde(skip_serializing_if = "ToolSelection::is_empty")]
     pub typescript: ToolSelection,
+    #[serde(skip_serializing_if = "ToolSelection::is_empty")]
     pub rust: ToolSelection,
 }
 

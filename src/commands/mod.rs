@@ -147,7 +147,14 @@ fn run_command(cli: Cli, format: OutputFormat) -> Result<i32> {
     };
 
     match cli.command {
-        Command::Init(args) => init::init(&root, args.force, format, quiet),
+        Command::Init(args) => init::init(
+            &root,
+            args.force,
+            args.owner.as_deref(),
+            args.seed_baseline,
+            format,
+            quiet,
+        ),
         Command::Detect => {
             let ctx = Context::load(root, false)?;
             emit(report::render_detect(&ctx.project, format)?, quiet);

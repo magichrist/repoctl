@@ -87,6 +87,12 @@ pub struct InitArgs {
     /// Overwrite existing `.repoctl/` configuration and `AGENTS.md` files.
     #[arg(long)]
     pub force: bool,
+    /// GitHub owner/handle written to CODEOWNERS and docs/ownership.yaml.
+    #[arg(long)]
+    pub owner: Option<String>,
+    /// Seed the baseline with current findings so fresh projects do not fail the ratchet.
+    #[arg(long)]
+    pub seed_baseline: bool,
 }
 
 #[derive(Debug, clap::Args)]

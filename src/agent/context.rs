@@ -227,7 +227,7 @@ fn collect_ownership(value: &Value, out: &mut BTreeMap<String, String>) {
                 let Some(path) = scalar_string(key) else {
                     continue;
                 };
-                if path == "ownership" || path == "owners" {
+                if path == "ownership" || path == "owners" || path == "version" {
                     continue;
                 }
                 match val {
@@ -296,18 +296,35 @@ fn load_invariants(root: &Path, configured_file: &str) -> Vec<String> {
     let Ok(content) = fs::read_to_string(root.join(rel)) else {
         return Vec::new();
     };
-    content
-        .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            let body = trimmed
-                .strip_prefix("- ")
-                .or_else(|| trimmed.strip_prefix("* "))?;
+    let mut invariants = Vec::new();
+    let mut current: Option<String> = None;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(body) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            if let Some(prev) = current.take() {
+                invariants.push(prev);
+            }
             let body = body.trim();
-            (!body.is_empty()).then(|| body.to_string())
-        })
-        .take(MAX_INVARIANTS)
-        .collect()
+            if !body.is_empty() {
+                current = Some(body.to_string());
+            }
+        } else if let Some(ref mut prev) = current {
+            if !trimmed.is_empty() && (line.starts_with(' ') || line.starts_with('\t')) {
+                prev.push(' ');
+                prev.push_str(trimmed);
+            } else {
+                invariants.push(current.take().unwrap());
+            }
+        }
+    }
+    if let Some(prev) = current {
+        invariants.push(prev);
+    }
+    invariants.truncate(MAX_INVARIANTS);
+    invariants
 }
 
 fn recommended_checks(config: &Config, languages: &[String], changed: &[String]) -> Vec<String> {

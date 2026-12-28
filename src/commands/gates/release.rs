@@ -144,7 +144,7 @@ pub fn release(
     Ok(code)
 }
 
-fn detected_versions(root: &std::path::Path) -> Vec<(String, String)> {
+pub(crate) fn detected_versions(root: &std::path::Path) -> Vec<(String, String)> {
     let mut versions = Vec::new();
     let cargo = root.join("Cargo.toml");
     if let Ok(text) = std::fs::read_to_string(cargo) {
