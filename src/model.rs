@@ -806,8 +806,12 @@ pub fn normalize_relative(root: &Path, path: &Path) -> String {
 }
 
 /// Lexically normalize `.` and `..` components without touching the filesystem.
+///
+/// On Windows, `std::fs::canonicalize` returns a `\\?\` verbatim prefix that
+/// `std::env::current_dir()` does not include; strip it so equivalent paths
+/// compare and strip prefixes consistently.
 pub fn normalize_path(path: &Path) -> PathBuf {
-    use std::path::Component;
+    use std::path::{Component, Prefix};
     let mut out = PathBuf::new();
     for comp in path.components() {
         match comp {
@@ -817,6 +821,15 @@ pub fn normalize_path(path: &Path) -> PathBuf {
                     out.push("..");
                 }
             }
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::VerbatimDisk(drive) => out.push(format!("{}:\\", drive as char)),
+                Prefix::VerbatimUNC(server, share) => out.push(format!(
+                    "\\\\{}\\{}",
+                    server.to_string_lossy(),
+                    share.to_string_lossy()
+                )),
+                _ => out.push(prefix.as_os_str()),
+            },
             other => out.push(other),
         }
     }
@@ -827,4 +840,31 @@ pub fn normalize_path(path: &Path) -> PathBuf {
 pub fn to_pretty_json<T: Serialize>(value: &T) -> Result<String, crate::error::RepoctlError> {
     serde_json::to_string_pretty(value)
         .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_path;
+    use std::path::Path;
+
+    #[test]
+    fn normalize_path_collapses_dot_and_parent() {
+        assert_eq!(
+            normalize_path(Path::new("/a/b/../c/./d")),
+            Path::new("/a/c/d")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn normalize_path_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            normalize_path(Path::new(r"\\?\C:\Users\demo\repo")),
+            Path::new(r"C:\Users\demo\repo")
+        );
+        assert_eq!(
+            normalize_path(Path::new(r"\\?\UNC\server\share\repo")),
+            Path::new(r"\\server\share\repo")
+        );
+    }
 }
