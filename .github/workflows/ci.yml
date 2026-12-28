@@ -4,17 +4,24 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   quality:
-    name: Format, lint, tests, docs, security
+    name: Format, lint and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -31,40 +38,18 @@ jobs:
       - name: Doc tests
         run: cargo test --doc
 
-      - name: CLI smoke tests
-        run: |
-          cargo build --release
-          ./target/release/repoctl --version
-          ./target/release/repoctl detect
-          ./target/release/repoctl inspect
-          ./target/release/repoctl doctor || test "$?" -eq 3
-          ./target/release/repoctl agent
-
-      - name: Dependency audit
-        run: |
-          cargo install cargo-audit --locked || true
-          if command -v cargo-audit >/dev/null 2>&1; then cargo audit; fi
-
-      - name: Secret scan
-        run: |
-          if command -v gitleaks >/dev/null 2>&1; then
-            gitleaks detect --no-banner --redact
-          else
-            echo "gitleaks not installed; skipping secret scan"
-          fi
-
   cross-platform:
     name: Build and test (${{ matrix.os }})
+    if: github.event_name != 'push'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --all-targets

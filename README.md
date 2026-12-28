@@ -1,64 +1,32 @@
 # repoctl
 
-A local-first Rust CLI for repository engineering across **Python, JavaScript, TypeScript, and Rust**.
-Repoctl detects project structure and orchestrates existing tools, policies, quality ratchets, agent
-workflows, Git gates, and release checks. It does not reimplement compilers, formatters, linters, or
-test frameworks, and it never commits, pushes, or publishes automatically.
+Local-first Rust CLI for repository engineering across Python, JS/TS, and Rust. Orchestrates
+existing tools, policies, quality ratchets, and Git gates; never commits or publishes automatically.
 
-## Install
+## Build & run
 
 ```sh
-cargo build --release
-# binary: target/release/repoctl
+cargo build
+repoctl --help
 ```
 
-## Quick start
+Common commands:
 
 ```sh
-repoctl init          # create .repoctl/ and starter AGENTS.md (preserves existing files)
-repoctl doctor        # check required tools and installation hints
-repoctl detect        # report detected languages, manifests, workspaces, evidence
-repoctl inspect       # summarize project structure and active policy
-repoctl check         # non-mutating format check, lint, type check, config validation
+repoctl init
+repoctl doctor
+repoctl check
 repoctl test --changed
-repoctl build
-repoctl verify        # authoritative full gate
+repoctl verify
 repoctl commit-gate -m "feat: add example"
-repoctl kaizen        # quality/hygiene ratchet (--refresh is explicit)
-repoctl agent         # compact context packet (--validate, --report)
-repoctl release       # release readiness checks, never publishes
+repoctl agent
 ```
 
-Global flags: `--format human|json|sarif`, `--quiet`, `--verbose`, `--no-color`, `--root <path>`.
+Configuration lives in `.repoctl/` (`config.yaml`, `policies.yaml`, `baseline.json`, and optional
+`workflows/default.yaml`). Global flags: `--format human|json|sarif`, `--quiet`, `--verbose`,
+`--no-color`, `--root <path>`. CI template: `templates/ci/repoctl.yml`.
 
-Exit codes: `0` success, `1` policy/check failure, `2` usage/config error, `3` required tool missing,
-`4` tool execution failure, `5` internal error, `130` interrupted.
+Pushing a `v*` tag triggers `.github/workflows/release.yml`: it verifies, builds ARM64 Linux/macOS
+archives, and publishes a GitHub Release with the changelog, commit log, and changed files.
 
-## Configuration
-
-Project configuration lives under `.repoctl/`:
-
-- `config.yaml` — project, detection, paths, tools, agent, workflow preferences (v1)
-- `policies.yaml` — architecture, invariants, complexity, Git, documentation, security, Kaizen (v1)
-- `baseline.json` — normalized existing violations with stable rule IDs and fingerprints (v1)
-- `workflows/default.yaml` — optional custom task sequences (v1)
-
-See `repoctl_plan/examples/` for a complete example and `repoctl_plan/plans/` for the full design.
-
-## Local pre-push gate
-
-`repoctl commit-gate -m "type(scope): subject"` is the single local gate to run before
-pushing. It validates the commit message, secrets, invariants, architecture, and Kaizen
-ratchet, then runs the language-aware quality tasks (format, lint, typecheck, unit tests,
-doc tests, build) derived from the detected languages and configured tools. `Cargo.toml`
-also denies `unsafe` code and clippy `all`/`correctness`/`suspicious`.
-
-## CI template
-
-`templates/ci/repoctl.yml` can be copied into a managed repository's `.github/workflows/` to run
-`repoctl doctor` and `repoctl verify`. PR jobs may use path filters; `main` and release jobs must
-retain full verification.
-
-## License
-
-MIT OR Apache-2.0
+License: MIT OR Apache-2.0

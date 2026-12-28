@@ -1,0 +1,161 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Verify tag
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: verify
+
+      - name: Compare tag and crate version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          CRATE_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "$TAG_VERSION" != "$CRATE_VERSION" ]; then
+            echo "::warning::tag $GITHUB_REF_NAME ($TAG_VERSION) differs from Cargo.toml version $CRATE_VERSION"
+          fi
+
+      - name: Verify
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo test --all-targets
+
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          # macos-latest is arm64 (Apple Silicon / macos-26-arm64).
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: |
+          rustup target add "$CARGO_BUILD_TARGET"
+          cargo build --release --locked
+
+      - name: Package artifacts
+        run: |
+          ARCHIVE="repoctl-${GITHUB_REF_NAME}-${CARGO_BUILD_TARGET}.tar.gz"
+          tar -czf "$ARCHIVE" -C "target/${CARGO_BUILD_TARGET}/release" repoctl
+          {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$ARCHIVE"
+            else
+              shasum -a 256 "$ARCHIVE"
+            fi
+          } > "$ARCHIVE.sha256"
+          mkdir -p dist
+          mv "$ARCHIVE" "$ARCHIVE.sha256" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repoctl-${{ matrix.target }}
+          path: dist/*
+
+  release:
+    name: Publish tagged release
+    needs: [verify, build]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate release notes from commits and changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          VERSION="${TAG#v}"
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [ -n "$PREVIOUS_TAG" ]; then
+            RANGE="${PREVIOUS_TAG}..${TAG}"
+          else
+            RANGE="$TAG"
+          fi
+
+          {
+            echo "# repoctl $TAG"
+            echo
+            echo "## What changed"
+            echo
+            if grep -q "^## $VERSION" CHANGELOG.md; then
+              awk -v version="$VERSION" '
+                $0 == "## " version { capture = 1; next }
+                capture && /^## / { exit }
+                capture { print }
+              ' CHANGELOG.md
+            else
+              echo "No CHANGELOG.md entry for $VERSION."
+            fi
+            echo
+            echo "## Commits"
+            echo
+            git log --no-merges --pretty=format:'- %h %s (%an)' "$RANGE"
+            echo
+            echo
+            echo "## Files changed"
+            echo
+            echo '```'
+            if [ -n "$PREVIOUS_TAG" ]; then
+              git diff --stat "$RANGE"
+            else
+              git show --stat --format="" "$TAG"
+            fi
+            echo '```'
+          } > release-notes.md
+
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "repoctl $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            dist/*
