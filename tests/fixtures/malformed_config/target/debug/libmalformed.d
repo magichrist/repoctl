@@ -1,0 +1,1 @@
+/Users/alitabeee/PycharmProjects/Projects/repoctl/tests/fixtures/malformed_config/target/debug/libmalformed.rlib: /Users/alitabeee/PycharmProjects/Projects/repoctl/tests/fixtures/malformed_config/src/lib.rs

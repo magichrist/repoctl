@@ -189,14 +189,9 @@ pub(crate) fn write_invariants_md(ctx: &InitContext<'_>) -> Result<String> {
     if globs.is_empty() {
         globs.push("src/**".to_string());
     }
-    let mut next_id = 1_usize;
     for glob in globs.into_iter().take(2) {
         for forbidden in &patterns {
-            lines.push(format!(
-                "- [INV-{:03}] forbid `{}` in \"{}\"",
-                next_id, forbidden, glob
-            ));
-            next_id += 1;
+            lines.push(format!("- forbid `{}` in \"{}\"", forbidden, glob));
         }
     }
     for manifest in [
@@ -206,8 +201,7 @@ pub(crate) fn write_invariants_md(ctx: &InitContext<'_>) -> Result<String> {
         "tsconfig.json",
     ] {
         if ctx.root.join(manifest).is_file() {
-            lines.push(format!("- [INV-{next_id:03}] require \"{manifest}\""));
-            next_id += 1;
+            lines.push(format!("- require \"{manifest}\""));
         }
     }
 

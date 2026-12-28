@@ -1,0 +1,1 @@
+/Users/alitabeee/PycharmProjects/Projects/repoctl/tests/fixtures/monorepo_cargo_npm/target/debug/libcore.rlib: /Users/alitabeee/PycharmProjects/Projects/repoctl/tests/fixtures/monorepo_cargo_npm/crates/core/src/lib.rs

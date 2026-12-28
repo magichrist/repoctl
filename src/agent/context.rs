@@ -307,7 +307,20 @@ fn load_invariants(root: &Path, configured_file: &str) -> Vec<String> {
             if let Some(prev) = current.take() {
                 invariants.push(prev);
             }
+            // Skip opaque rule-id tags like `[INV-001]`; only the description is useful.
             let body = body.trim();
+            let body = if let Some(rest) = body.strip_prefix('`') {
+                rest.split_once('`')
+                    .map(|(inner, tail)| format!("{inner}{tail}"))
+                    .unwrap_or_else(|| body.to_string())
+            } else {
+                body.to_string()
+            };
+            let body = body
+                .strip_prefix('[')
+                .and_then(|rest| rest.split_once("] "))
+                .map(|(_, rest)| rest.trim())
+                .unwrap_or(body.as_str());
             if !body.is_empty() {
                 current = Some(body.to_string());
             }

@@ -173,7 +173,8 @@ fn init_creates_all_files_and_preserves_existing() {
     assert!(ratchet.contains("cargo install --git"));
 
     let invariants = std::fs::read_to_string(root.join("docs/invariants.md")).unwrap();
-    assert!(invariants.contains("- [INV-001]"));
+    assert!(invariants.contains("- forbid "));
+    assert!(!invariants.contains("[INV-"), "{invariants}");
     assert!(!invariants.contains("Stage<R>"));
     assert!(!invariants.contains("store_v2"));
     assert!(!invariants.contains("apps/bgrep"));
@@ -374,6 +375,16 @@ fn rust_fixture_full_gates_pass_without_mutation() {
             stdout(&out),
             stderr(&out)
         );
+        let combined = format!("{}{}", stdout(&out), stderr(&out));
+        for opaque in [
+            "[INV-", "KZN-", "TOOL00", "CFG00", "REL00", "GIT001", "RUN000",
+        ] {
+            assert!(
+                !combined.contains(opaque),
+                "command {:?} emitted opaque code {opaque}:\n{combined}",
+                args
+            );
+        }
     }
     assert_eq!(
         snapshot_files(root),

@@ -296,6 +296,35 @@ fn context_packet_is_complete_and_deterministic() {
 }
 
 #[test]
+fn context_strips_opaque_invariant_tags_and_joins_wrapped_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "docs/invariants.md",
+        "# Invariants\n\n\
+         - `[INV-001] forbid shell execution`: `Command::new(\"sh\")` is prohibited\n  in `src/**`. Use argument arrays directly.\n\
+         - [INV-002] require manifest\n",
+    );
+    let ctx = build(
+        dir.path(),
+        &sample_project(),
+        &Config::default(),
+        &Policies::default(),
+        &[],
+        &GitDiffReport::default(),
+    );
+    assert_eq!(
+        ctx.invariants,
+        vec![
+            "forbid shell execution: `Command::new(\"sh\")` is prohibited in `src/**`. Use argument arrays directly.",
+            "require manifest"
+        ]
+    );
+    let rendered = render_markdown(&ctx);
+    assert!(!rendered.contains("INV-"), "{rendered}");
+}
+
+#[test]
 fn context_parses_list_style_ownership_and_bullet_invariants() {
     let dir = tempfile::tempdir().unwrap();
     write(

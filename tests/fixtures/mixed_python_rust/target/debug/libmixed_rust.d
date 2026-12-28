@@ -1,0 +1,1 @@
+/Users/alitabeee/PycharmProjects/Projects/repoctl/tests/fixtures/mixed_python_rust/target/debug/libmixed_rust.rlib: /Users/alitabeee/PycharmProjects/Projects/repoctl/tests/fixtures/mixed_python_rust/src/lib.rs
