@@ -16,16 +16,15 @@ pub struct BaselineDiff {
 }
 
 /// Load `.repoctl/baseline.json`; a missing file yields an empty v1 baseline.
-/// Malformed or unsupported files fail with `CFG002`.
+/// Malformed or unsupported files fail with a configuration error.
 pub fn load(root: &Path) -> Result<Baseline> {
     let path = root.join(BASELINE_FILE);
     if !path.is_file() {
         return Ok(Baseline::default());
     }
     let text = fs::read_to_string(&path)?;
-    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        RepoctlError::Configuration(format!("CFG002: {BASELINE_FILE}: invalid JSON: {e}"))
-    })?;
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| RepoctlError::Configuration(format!("{BASELINE_FILE}: invalid JSON: {e}")))?;
     // Versionless/v0 baselines are migrated in memory (never silently rewritten).
     let version = value.get("version").and_then(|v| {
         v.as_u64()
@@ -35,12 +34,12 @@ pub fn load(root: &Path) -> Result<Baseline> {
         migrate_v0(&value)?
     } else {
         serde_json::from_value(value).map_err(|e| {
-            RepoctlError::Configuration(format!("CFG002: {BASELINE_FILE}: invalid schema: {e}"))
+            RepoctlError::Configuration(format!("{BASELINE_FILE}: invalid schema: {e}"))
         })?
     };
     if baseline.version != 1 {
         return Err(RepoctlError::Configuration(format!(
-            "CFG002: {BASELINE_FILE}: unsupported baseline version {}; expected 1",
+            "{BASELINE_FILE}: unsupported baseline version {}; expected 1",
             baseline.version
         )));
     }
@@ -51,7 +50,7 @@ pub fn load(root: &Path) -> Result<Baseline> {
             || e.first_seen.trim().is_empty()
     }) {
         return Err(RepoctlError::Configuration(format!(
-            "CFG002: {BASELINE_FILE}: baseline entry is missing required fields"
+            "{BASELINE_FILE}: baseline entry is missing required fields"
         )));
     }
     sort_entries(&mut baseline.entries);
@@ -67,13 +66,13 @@ fn migrate_v0(value: &serde_json::Value) -> Result<Baseline> {
         .unwrap_or_else(|| value.clone());
     let raw = entries_value.as_array().ok_or_else(|| {
         RepoctlError::Configuration(format!(
-            "CFG002: {BASELINE_FILE}: v0 baseline must be an array of entries or an object with 'entries'"
+            "{BASELINE_FILE}: v0 baseline must be an array of entries or an object with 'entries'"
         ))
     })?;
     let mut entries = Vec::with_capacity(raw.len());
     for item in raw {
         let obj = item.as_object().ok_or_else(|| {
-            RepoctlError::Configuration(format!("CFG002: {BASELINE_FILE}: invalid v0 entry"))
+            RepoctlError::Configuration(format!("{BASELINE_FILE}: invalid v0 entry"))
         })?;
         let str_field = |key: &str| -> String {
             obj.get(key)

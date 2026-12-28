@@ -41,12 +41,13 @@ fn format_kaizen_report_includes_summary() {
 }
 
 #[test]
-fn format_kaizen_report_includes_rule_and_path() {
+fn format_kaizen_report_includes_message_and_path() {
     let report = sample_report();
     let text = format_kaizen_report(&report, false);
     assert!(text.contains("src/accidental.log:42"));
     assert!(text.contains("Accidental log file in source tree"));
     assert!(text.contains("new"));
+    assert!(!text.contains("KZN-"), "{text}");
 }
 
 #[test]

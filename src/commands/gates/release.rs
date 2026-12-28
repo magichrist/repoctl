@@ -34,7 +34,6 @@ pub fn release(
         }
     } else {
         diagnostics.push(Diagnostic::config(
-            "REL002",
             "full verification skipped (--skip-verify); release checks are not authoritative",
         ));
     }
@@ -55,10 +54,7 @@ pub fn release(
         if clean {
             Vec::new()
         } else {
-            vec![Diagnostic::policy(
-                "REL001",
-                "working tree must be clean for release",
-            )]
+            vec![Diagnostic::policy("working tree must be clean for release")]
         },
     ));
 
@@ -96,7 +92,6 @@ pub fn release(
             Vec::new()
         } else {
             vec![Diagnostic::policy(
-                "REL003",
                 "CHANGELOG.md must exist and mention every detected package version",
             )]
         },

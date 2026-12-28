@@ -121,11 +121,14 @@ fn rejects_future_and_unknown_versions_with_cfg001() {
     ] {
         assert!(matches!(err, RepoctlError::Configuration(_)));
         assert_eq!(err.class(), ErrorClass::Configuration);
-        assert!(err.to_string().contains("CFG001"), "{err}");
+        assert!(err.to_string().contains("schema version"), "{err}");
     }
 
     let diagnostics = validate_config(root);
-    let version_diags: Vec<_> = diagnostics.iter().filter(|d| d.id == "CFG001").collect();
+    let version_diags: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("schema version"))
+        .collect();
     assert_eq!(version_diags.len(), 4, "{diagnostics:?}");
     for path in [
         ".repoctl/config.yaml",
@@ -192,7 +195,7 @@ kaizen:
 
     assert!(check_version(1, 1, ".repoctl/config.yaml").is_ok());
     let err = check_version(2, 1, ".repoctl/config.yaml").unwrap_err();
-    assert!(err.to_string().contains("CFG001"));
+    assert!(err.to_string().contains("schema version"));
     assert!(migrate_yaml_map(2, &value).is_err());
     assert_eq!(migrate_yaml_map(1, &value).unwrap().0, 1);
 }
@@ -262,24 +265,44 @@ workflows:
 
     assert!(load_config(root).is_err());
     let diagnostics = validate_config(root);
-    let ids: Vec<&str> = diagnostics.iter().map(|d| d.id.as_str()).collect();
-    assert!(ids.contains(&"CFG003"), "{diagnostics:?}");
-    assert!(ids.contains(&"CFG004"), "{diagnostics:?}");
-    assert!(ids.contains(&"CFG005"), "{diagnostics:?}");
-    assert!(ids.contains(&"CFG006"), "{diagnostics:?}");
-    assert!(ids.contains(&"CFG007"), "{diagnostics:?}");
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("unknown field 'bogus_field'")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("invalid language name 'cobol'")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("invalid language name 'fortran'")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("invalid exclude pattern")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        messages.iter().any(|m| m.contains("invalid fingerprint")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("invalid workflow task name 'bad task!'")),
+        "{diagnostics:?}"
+    );
     assert!(diagnostics
         .iter()
         .all(|d| d.class == ErrorClass::Configuration));
-    assert!(diagnostics
-        .iter()
-        .any(|d| d.id == "CFG004" && d.message.contains("cobol")));
-    assert!(diagnostics
-        .iter()
-        .any(|d| d.id == "CFG004" && d.message.contains("fortran")));
-    assert!(diagnostics
-        .iter()
-        .any(|d| d.id == "CFG007" && d.message.contains("bad task!")));
 
     let after: Vec<_> = config_paths(root)
         .iter()
@@ -305,7 +328,9 @@ fn malformed_yaml_and_baseline_json_report_cfg002() {
     assert_eq!(
         diagnostics
             .iter()
-            .filter(|d| d.id == "CFG002")
+            .filter(|d| {
+                d.message.contains("invalid baseline JSON") || d.message.contains("invalid YAML")
+            })
             .map(|d| d.path.as_deref().unwrap())
             .collect::<Vec<_>>(),
         vec![".repoctl/baseline.json", ".repoctl/config.yaml"]

@@ -9,13 +9,11 @@ use repoctl::model::{RunReport, RunStatus, RunSummary};
 
 fn diagnostic(class: ErrorClass, severity: Severity, skipped: bool) -> Diagnostic {
     Diagnostic {
-        id: "T001".into(),
         class,
         severity,
         message: "diagnostic".into(),
         path: None,
         line: None,
-        rule_id: None,
         rationale: None,
         remediation: None,
         baseline_status: None,

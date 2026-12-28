@@ -339,14 +339,16 @@ fn release_requires_changelog_and_clean_tree() {
     let out = run(root, &["release", "--format", "json"]);
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
     let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
-    let ids: Vec<&str> = json["diagnostics"]
+    let messages: Vec<&str> = json["diagnostics"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|d| d["id"].as_str())
+        .filter_map(|d| d["message"].as_str())
         .collect();
     assert!(
-        ids.contains(&"REL001"),
-        "expected clean-tree failure: {ids:?}"
+        messages
+            .iter()
+            .any(|m| m.contains("working tree must be clean")),
+        "expected clean-tree failure: {messages:?}"
     );
 }

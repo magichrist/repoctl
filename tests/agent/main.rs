@@ -160,7 +160,7 @@ pub fn sample_run(status: RunStatus) -> RunReport {
                 duration_ms: 0,
                 tool_version: None,
                 command: None,
-                diagnostics: vec![Diagnostic::config("TOOL002", "optional scanner missing")],
+                diagnostics: vec![Diagnostic::config("optional scanner missing")],
             },
         ],
         diagnostics: vec![],
@@ -412,13 +412,11 @@ fn validation_catches_failing_run_and_critical_missing_tools() {
 
     let mut run = sample_run(RunStatus::Passed);
     run.diagnostics.push(Diagnostic {
-        id: "TOOL001".to_string(),
         class: ErrorClass::MissingTool,
         severity: Severity::Critical,
         message: "required tool missing".to_string(),
         path: None,
         line: None,
-        rule_id: None,
         rationale: None,
         remediation: Some("install cargo".to_string()),
         baseline_status: None,
@@ -433,7 +431,7 @@ fn validation_catches_failing_run_and_critical_missing_tools() {
         .find(|c| c.name == "run_status")
         .unwrap();
     assert!(!check.passed);
-    assert!(check.detail.contains("TOOL001"));
+    assert!(check.detail.contains("cargo"), "{}", check.detail);
 }
 
 #[test]

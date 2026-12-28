@@ -518,6 +518,8 @@ impl RuleCategory {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
+    /// Internal policy/baseline correlation key; never emitted in reports.
+    #[serde(skip_serializing, default)]
     pub rule_id: String,
     pub category: RuleCategory,
     pub severity: Severity,
@@ -616,6 +618,8 @@ pub struct KaizenReport {
     pub new_violations: usize,
     pub fixed_violations: usize,
     pub passed: bool,
+    /// Internal rule count/correlation detail; never emitted in reports.
+    #[serde(skip_serializing, default)]
     pub rules_evaluated: Vec<String>,
 }
 
@@ -757,13 +761,11 @@ pub fn findings_to_diagnostics(
                     BaselineStatus::Baseline | BaselineStatus::Fixed
                 );
             let mut d = crate::error::Diagnostic {
-                id: f.rule_id.clone(),
                 class: ErrorClass::PolicyViolation,
                 severity: f.severity,
                 message: f.message.clone(),
                 path: Some(f.path.clone()),
                 line: f.line,
-                rule_id: Some(f.rule_id.clone()),
                 rationale: if f.rationale.is_empty() {
                     None
                 } else {

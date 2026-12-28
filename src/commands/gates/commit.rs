@@ -37,7 +37,7 @@ pub fn commit_gate(
         let diags: Vec<Diagnostic> = errors
             .iter()
             .map(|e| {
-                let mut d = Diagnostic::policy("GIT001", e.clone());
+                let mut d = Diagnostic::policy(e.clone());
                 d.severity = Severity::High;
                 d
             })
@@ -65,11 +65,8 @@ pub fn commit_gate(
         if crate::policy::git::is_prohibited_path(path, &ctx.policies.git)
             && ctx.policies.git.reject_secrets
         {
-            let mut d = Diagnostic::policy(
-                "KZN-GIT-PROHIBITED",
-                format!("prohibited file staged or changed: {path}"),
-            )
-            .with_path(path.clone());
+            let mut d = Diagnostic::policy(format!("prohibited file staged or changed: {path}"))
+                .with_path(path.clone());
             d.severity = Severity::Critical;
             secret_diags.push(d);
         }
@@ -77,11 +74,8 @@ pub fn commit_gate(
         if full.is_file() {
             let bytes = std::fs::read(&full).unwrap_or_default();
             if bytes.len() <= 2 * 1024 * 1024 && crate::project::scanner::is_binary(&bytes) {
-                let mut d = Diagnostic::policy(
-                    "KZN-GIT-BINARY",
-                    format!("accidental binary file in change: {path}"),
-                )
-                .with_path(path.clone());
+                let mut d = Diagnostic::policy(format!("accidental binary file in change: {path}"))
+                    .with_path(path.clone());
                 d.severity = Severity::Medium;
                 secret_diags.push(d);
             } else if let Ok(content) = String::from_utf8(bytes) {

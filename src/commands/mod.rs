@@ -111,7 +111,7 @@ pub fn dispatch(cli: Cli, format: OutputFormat) -> i32 {
     match run_command(cli, format) {
         Ok(code) => code,
         Err(err) => {
-            let diag = err.to_diagnostic("RUN000");
+            let diag = err.to_diagnostic();
             match report::render_error(&diag, format, no_color) {
                 Ok(text) => eprintln!("{text}"),
                 Err(_) => eprintln!("error: {err}"),

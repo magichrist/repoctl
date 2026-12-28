@@ -125,9 +125,6 @@ pub fn render_kaizen(
                     }
                 }
             }
-            if verbose && !report.rules_evaluated.is_empty() {
-                out.push_str(&format!("Rules: {}\n", report.rules_evaluated.join(", ")));
-            }
             let _ = no_color;
             Ok(out)
         }
@@ -296,7 +293,6 @@ pub fn to_sarif(diagnostics: &[Diagnostic]) -> Value {
                 "level": sarif_level(diag.severity),
                 "message": { "text": diag.message },
                 "properties": {
-                    "diagnosticId": diag.id,
                     "class": diag.class.as_str(),
                     "severity": diag.severity.as_str()
                 }
@@ -336,10 +332,7 @@ pub fn to_sarif(diagnostics: &[Diagnostic]) -> Value {
 }
 
 fn rule_key(diag: &Diagnostic) -> String {
-    diag.rule_id
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| diag.id.clone())
+    diag.class.as_str().to_string()
 }
 
 fn sarif_level(severity: Severity) -> &'static str {

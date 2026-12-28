@@ -18,11 +18,11 @@ fn baseline_load_missing_returns_default() {
 }
 
 #[test]
-fn baseline_load_malformed_returns_cfg002() {
+fn baseline_load_malformed_returns_configuration_error() {
     let tmp = TempDir::new().unwrap();
     write_baseline(&tmp, "{ not valid json ");
     let err = baseline::load(tmp.path()).unwrap_err();
-    assert!(err.to_string().contains("CFG002"));
+    assert!(err.to_string().contains("invalid JSON"));
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn baseline_load_wrong_version_errors() {
         r#"{"version": 2, "generated_by": "repoctl", "entries": []}"#,
     );
     let err = baseline::load(tmp.path()).unwrap_err();
-    assert!(err.to_string().contains("CFG002"));
+    assert!(err.to_string().contains("unsupported baseline version"));
 }
 
 #[test]

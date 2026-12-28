@@ -82,17 +82,17 @@ impl std::fmt::Display for Severity {
     }
 }
 
-/// A normalized, machine-readable diagnostic emitted by any layer.
+/// A normalized, human-readable diagnostic emitted by any layer.
+///
+/// Diagnostics carry a descriptive `message` plus classification and remediation;
+/// opaque numeric or rule-code identifiers are intentionally not generated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
-    /// Stable identifier such as `CFG001`, `TOOL003`, `KZN012`.
-    pub id: String,
     pub class: ErrorClass,
     pub severity: Severity,
     pub message: String,
     pub path: Option<String>,
     pub line: Option<u32>,
-    pub rule_id: Option<String>,
     pub rationale: Option<String>,
     pub remediation: Option<String>,
     pub baseline_status: Option<crate::model::BaselineStatus>,
@@ -101,15 +101,13 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    pub fn error(id: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn error(message: impl Into<String>) -> Self {
         Self {
-            id: id.into(),
             class: ErrorClass::ToolFailure,
             severity: Severity::High,
             message: message.into(),
             path: None,
             line: None,
-            rule_id: None,
             rationale: None,
             remediation: None,
             baseline_status: None,
@@ -118,15 +116,13 @@ impl Diagnostic {
         }
     }
 
-    pub fn config(id: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn config(message: impl Into<String>) -> Self {
         Self {
-            id: id.into(),
             class: ErrorClass::Configuration,
             severity: Severity::High,
             message: message.into(),
             path: None,
             line: None,
-            rule_id: None,
             rationale: None,
             remediation: None,
             baseline_status: None,
@@ -135,15 +131,13 @@ impl Diagnostic {
         }
     }
 
-    pub fn policy(id: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn policy(message: impl Into<String>) -> Self {
         Self {
-            id: id.into(),
             class: ErrorClass::PolicyViolation,
             severity: Severity::High,
             message: message.into(),
             path: None,
             line: None,
-            rule_id: None,
             rationale: None,
             remediation: None,
             baseline_status: None,
@@ -201,10 +195,9 @@ impl RepoctlError {
         self.class().exit_code()
     }
 
-    pub fn to_diagnostic(&self, id: &str) -> Diagnostic {
+    pub fn to_diagnostic(&self) -> Diagnostic {
         let class = self.class();
         Diagnostic {
-            id: id.to_string(),
             class,
             severity: if class == ErrorClass::Configuration {
                 Severity::High
@@ -214,7 +207,6 @@ impl RepoctlError {
             message: self.to_string(),
             path: None,
             line: None,
-            rule_id: None,
             rationale: None,
             remediation: None,
             baseline_status: None,

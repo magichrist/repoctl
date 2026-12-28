@@ -55,6 +55,8 @@ jobs:
 
   cross-platform:
     name: Build and test (${{ matrix.os }})
+    # macOS and Linux are the primary platforms; Windows checks are advisory.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:

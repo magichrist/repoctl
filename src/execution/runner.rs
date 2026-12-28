@@ -346,7 +346,6 @@ fn tool_name<'a>(task: &'a Task, argv: &'a [String]) -> &'a str {
 }
 
 fn diagnostic(
-    id: &str,
     class: ErrorClass,
     severity: Severity,
     message: String,
@@ -355,13 +354,11 @@ fn diagnostic(
     skipped: bool,
 ) -> Diagnostic {
     Diagnostic {
-        id: id.to_string(),
         class,
         severity,
         message,
         path: None,
         line: None,
-        rule_id: None,
         rationale: None,
         remediation,
         baseline_status: None,
@@ -424,7 +421,6 @@ fn skipped_result(task: &Task, reason: String, tool: Option<&Tool>) -> TaskResul
         tool_version: None,
         command: task.command.clone(),
         diagnostics: vec![diagnostic(
-            "TOOL002",
             ErrorClass::MissingTool,
             Severity::Low,
             format!("Skipped task '{}': {}", task.label, reason),
@@ -506,7 +502,6 @@ fn execute_task(root: &Path, task: &Task, cwd: &Path, cache: &VersionCache) -> T
                     tool_version,
                     None,
                     diagnostic(
-                        "TOOL001",
                         ErrorClass::MissingTool,
                         Severity::Critical,
                         format!(
@@ -547,7 +542,6 @@ fn execute_task(root: &Path, task: &Task, cwd: &Path, cache: &VersionCache) -> T
                 tool_version,
                 None,
                 diagnostic(
-                    "TOOL003",
                     ErrorClass::ToolFailure,
                     Severity::High,
                     format!("Failed to start '{name}': {err}"),
@@ -576,7 +570,6 @@ fn execute_task(root: &Path, task: &Task, cwd: &Path, cache: &VersionCache) -> T
             tool_version,
             None,
             diagnostic(
-                "TOOL004",
                 ErrorClass::ToolFailure,
                 Severity::High,
                 format!("Tool '{name}' timed out after {secs}s and was terminated"),
@@ -604,7 +597,6 @@ fn execute_task(root: &Path, task: &Task, cwd: &Path, cache: &VersionCache) -> T
             tool_version,
             exit_code,
             diagnostic(
-                "TOOL003",
                 ErrorClass::ToolFailure,
                 Severity::High,
                 message,

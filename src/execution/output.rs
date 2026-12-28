@@ -16,13 +16,7 @@ fn status_tag(status: TaskStatus) -> &'static str {
 
 fn push_diagnostics(out: &mut String, diagnostics: &[Diagnostic]) {
     for diag in diagnostics {
-        let _ = writeln!(
-            out,
-            "  ! {} [{}] {}",
-            diag.id,
-            diag.severity.as_str(),
-            diag.message
-        );
+        let _ = writeln!(out, "  ! [{}] {}", diag.severity.as_str(), diag.message);
         if let Some(remediation) = diag.remediation.as_deref().filter(|s| !s.trim().is_empty()) {
             let _ = writeln!(out, "    remediation: {remediation}");
         }

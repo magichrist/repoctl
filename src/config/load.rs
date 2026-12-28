@@ -129,9 +129,8 @@ pub fn load_baseline(root: &Path) -> Result<Baseline> {
         return Ok(Baseline::default());
     }
     let text = fs::read_to_string(&path)?;
-    let baseline: Baseline = serde_json::from_str(&text).map_err(|e| {
-        RepoctlError::Configuration(format!("CFG002: {BASELINE_FILE}: invalid JSON: {e}"))
-    })?;
+    let baseline: Baseline = serde_json::from_str(&text)
+        .map_err(|e| RepoctlError::Configuration(format!("{BASELINE_FILE}: invalid JSON: {e}")))?;
     check_version(baseline.version, 1, BASELINE_FILE)?;
     Ok(baseline)
 }
@@ -139,14 +138,14 @@ pub fn load_baseline(root: &Path) -> Result<Baseline> {
 /// Validate every present `.repoctl` file without modifying anything.
 ///
 /// Diagnostic IDs:
-/// - `CFG001`: unsupported schema version
-/// - `CFG002`: malformed YAML/JSON or wrong document shape
-/// - `CFG003`: unknown field
-/// - `CFG004`: invalid language name
-/// - `CFG005`: invalid path/exclude pattern
-/// - `CFG006`: invalid baseline entry (fingerprint, severity, path, or rule)
-/// - `CFG007`: invalid workflow task name
-/// - `CFG008`: invalid scoped exception
+/// - unsupported schema version
+/// - malformed YAML/JSON or wrong document shape
+/// - unknown field
+/// - invalid language name
+/// - invalid path/exclude pattern
+/// - invalid baseline entry (fingerprint, severity, path, or rule)
+/// - invalid workflow task name
+/// - invalid scoped exception
 pub fn validate_config(root: &Path) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     validate_yaml_file(root, CONFIG_FILE, &mut diagnostics, validate_config_value);
@@ -163,12 +162,7 @@ pub fn validate_config(root: &Path) -> Vec<Diagnostic> {
         validate_workflow_value,
     );
     validate_baseline_file(root, &mut diagnostics);
-    diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.id.cmp(&b.id))
-            .then_with(|| a.message.cmp(&b.message))
-    });
+    diagnostics.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.message.cmp(&b.message)));
     diagnostics
 }
 
@@ -225,13 +219,13 @@ fn read_yaml(root: &Path, rel: &str) -> Result<Option<Value>> {
     }
     let text = fs::read_to_string(&path)?;
     let value: Value = serde_yaml::from_str(&text)
-        .map_err(|e| RepoctlError::Configuration(format!("CFG002: {rel}: invalid YAML: {e}")))?;
+        .map_err(|e| RepoctlError::Configuration(format!("{rel}: invalid YAML: {e}")))?;
     Ok(Some(value))
 }
 
 fn from_yaml_value<T: DeserializeOwned>(value: &Value, rel: &str) -> Result<T> {
     serde_yaml::from_value(value.clone())
-        .map_err(|e| RepoctlError::Configuration(format!("CFG002: {rel}: {e}")))
+        .map_err(|e| RepoctlError::Configuration(format!("{rel}: {e}")))
 }
 
 // Manual deserialization for Config/Policies so language names like
@@ -239,9 +233,9 @@ fn from_yaml_value<T: DeserializeOwned>(value: &Value, rel: &str) -> Result<T> {
 // serde rename would otherwise require snake_case variants).
 
 fn config_from_value(value: &Value, rel: &str) -> Result<Config> {
-    let map = value.as_mapping().ok_or_else(|| {
-        RepoctlError::Configuration(format!("CFG002: {rel}: expected a YAML mapping"))
-    })?;
+    let map = value
+        .as_mapping()
+        .ok_or_else(|| RepoctlError::Configuration(format!("{rel}: expected a YAML mapping")))?;
     let version = u32_from(map, "version", rel).unwrap_or(CONFIG_VERSION);
     Ok(Config {
         version,
@@ -256,9 +250,9 @@ fn config_from_value(value: &Value, rel: &str) -> Result<Config> {
 }
 
 fn policies_from_value(value: &Value, rel: &str) -> Result<Policies> {
-    let map = value.as_mapping().ok_or_else(|| {
-        RepoctlError::Configuration(format!("CFG002: {rel}: expected a YAML mapping"))
-    })?;
+    let map = value
+        .as_mapping()
+        .ok_or_else(|| RepoctlError::Configuration(format!("{rel}: expected a YAML mapping")))?;
     let version = u32_from(map, "version", rel).unwrap_or(POLICIES_VERSION);
     Ok(Policies {
         version,
@@ -278,13 +272,9 @@ fn u32_from(map: &Mapping, key: &str, rel: &str) -> Result<u32> {
         Some(Value::Number(n)) => n
             .as_u64()
             .and_then(|v| u32::try_from(v).ok())
-            .ok_or_else(|| RepoctlError::Configuration(format!("CFG002: {rel}: invalid {key}"))),
-        Some(_) => Err(RepoctlError::Configuration(format!(
-            "CFG002: {rel}: invalid {key}"
-        ))),
-        None => Err(RepoctlError::Configuration(format!(
-            "CFG002: {rel}: missing {key}"
-        ))),
+            .ok_or_else(|| RepoctlError::Configuration(format!("{rel}: invalid {key}"))),
+        Some(_) => Err(RepoctlError::Configuration(format!("{rel}: invalid {key}"))),
+        None => Err(RepoctlError::Configuration(format!("{rel}: missing {key}"))),
     }
 }
 
@@ -314,10 +304,8 @@ fn usize_from(value: Option<&Value>, rel: &str) -> Result<Option<usize>> {
             .as_u64()
             .and_then(|v| usize::try_from(v).ok())
             .map(Some)
-            .ok_or_else(|| RepoctlError::Configuration(format!("CFG002: {rel}: invalid usize"))),
-        Some(_) => Err(RepoctlError::Configuration(format!(
-            "CFG002: {rel}: invalid usize"
-        ))),
+            .ok_or_else(|| RepoctlError::Configuration(format!("{rel}: invalid usize"))),
+        Some(_) => Err(RepoctlError::Configuration(format!("{rel}: invalid usize"))),
     }
 }
 
@@ -406,7 +394,7 @@ fn languages_setting(value: Option<&Value>, rel: &str) -> Result<LanguagesSettin
         Some(Value::String(s)) => {
             let lang = normalize_language_name(s)
                 .parse::<Language>()
-                .map_err(|e| RepoctlError::Configuration(format!("CFG004: {rel}: {e}")))?;
+                .map_err(|e| RepoctlError::Configuration(format!("{rel}: {e}")))?;
             Ok(LanguagesSetting::Explicit(vec![lang]))
         }
         Some(Value::Sequence(items)) => {
@@ -415,14 +403,14 @@ fn languages_setting(value: Option<&Value>, rel: &str) -> Result<LanguagesSettin
                 if let Some(text) = item.as_str() {
                     let lang = normalize_language_name(text)
                         .parse::<Language>()
-                        .map_err(|e| RepoctlError::Configuration(format!("CFG004: {rel}: {e}")))?;
+                        .map_err(|e| RepoctlError::Configuration(format!("{rel}: {e}")))?;
                     list.push(lang);
                 }
             }
             Ok(LanguagesSetting::Explicit(list))
         }
         Some(_) => Err(RepoctlError::Configuration(format!(
-            "CFG004: {rel}: project.languages must be 'auto' or a list of language names"
+            "{rel}: project.languages must be 'auto' or a list of language names"
         ))),
     }
 }
@@ -433,7 +421,7 @@ fn language_list(value: Option<&Value>, rel: &str) -> Result<Vec<Language>> {
         Some(Value::String(s)) => {
             let lang = normalize_language_name(s)
                 .parse::<Language>()
-                .map_err(|e| RepoctlError::Configuration(format!("CFG004: {rel}: {e}")))?;
+                .map_err(|e| RepoctlError::Configuration(format!("{rel}: {e}")))?;
             Ok(vec![lang])
         }
         Some(Value::Sequence(items)) => {
@@ -442,14 +430,14 @@ fn language_list(value: Option<&Value>, rel: &str) -> Result<Vec<Language>> {
                 if let Some(text) = item.as_str() {
                     let lang = normalize_language_name(text)
                         .parse::<Language>()
-                        .map_err(|e| RepoctlError::Configuration(format!("CFG004: {rel}: {e}")))?;
+                        .map_err(|e| RepoctlError::Configuration(format!("{rel}: {e}")))?;
                     list.push(lang);
                 }
             }
             Ok(list)
         }
         Some(_) => Err(RepoctlError::Configuration(format!(
-            "CFG004: {rel}: detection.supported must be a list of language names"
+            "{rel}: detection.supported must be a list of language names"
         ))),
     }
 }
@@ -604,24 +592,27 @@ use std::collections::BTreeMap;
 pub(crate) fn yaml_version(value: &Value, rel: &str) -> Result<u32> {
     if !value.is_mapping() {
         return Err(RepoctlError::Configuration(format!(
-            "CFG002: {rel}: expected a YAML mapping at the document root"
+            "{rel}: expected a YAML mapping at the document root"
         )));
     }
     match map_get(value.as_mapping().expect("checked mapping"), "version") {
         None => Ok(0),
-        Some(Value::Number(n)) => n.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or_else(|| {
-            RepoctlError::Configuration(format!(
-                "CFG001: {rel}: invalid or unsupported schema version {n}; expected {CONFIG_VERSION}"
-            ))
-        }),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| {
+                RepoctlError::Configuration(format!(
+                    "{rel}: invalid or unsupported schema version {n}; expected {CONFIG_VERSION}"
+                ))
+            }),
         Some(other) => Err(RepoctlError::Configuration(format!(
-            "CFG001: {rel}: invalid schema version {other:?}; expected {CONFIG_VERSION}"
+            "{rel}: invalid schema version {other:?}; expected {CONFIG_VERSION}"
         ))),
     }
 }
 
-fn cfg_diag(id: &str, message: impl Into<String>, rel: &str) -> Diagnostic {
-    Diagnostic::config(id, message).with_path(rel.to_string())
+fn cfg_diag(message: impl Into<String>, rel: &str) -> Diagnostic {
+    Diagnostic::config(message).with_path(rel.to_string())
 }
 
 fn validate_yaml_file(
@@ -636,34 +627,31 @@ fn validate_yaml_file(
     match read_yaml(root, rel) {
         Ok(Some(value)) => match value.as_mapping() {
             Some(map) => check(map, rel, out),
-            None => out.push(cfg_diag("CFG002", "expected a YAML mapping", rel)),
+            None => out.push(cfg_diag("expected a YAML mapping", rel)),
         },
         Ok(None) => {}
-        Err(e) => out.push(cfg_diag("CFG002", e.to_string(), rel)),
+        Err(e) => out.push(cfg_diag(e.to_string(), rel)),
     }
 }
 
 fn validate_version(map: &Mapping, expected: u32, rel: &str, out: &mut Vec<Diagnostic>) {
     match map_get(map, "version") {
         None => out.push(cfg_diag(
-            "CFG001",
             format!("missing schema version; expected {expected}"),
             rel,
         )),
         Some(Value::Number(n)) => match n.as_u64().and_then(|v| u32::try_from(v).ok()) {
             Some(version) => {
                 if let Err(e) = check_version(version, expected, rel) {
-                    out.push(cfg_diag("CFG001", e.to_string(), rel));
+                    out.push(cfg_diag(e.to_string(), rel));
                 }
             }
             None => out.push(cfg_diag(
-                "CFG001",
                 format!("invalid schema version {n}; expected {expected}"),
                 rel,
             )),
         },
         Some(other) => out.push(cfg_diag(
-            "CFG001",
             format!("invalid schema version {other:?}; expected {expected}"),
             rel,
         )),
@@ -674,7 +662,7 @@ fn check_unknown_fields(map: &Mapping, allowed: &[&str], rel: &str, out: &mut Ve
     for key in map.keys() {
         if let Some(name) = key.as_str() {
             if !allowed.contains(&name) {
-                out.push(cfg_diag("CFG003", format!("unknown field '{name}'"), rel));
+                out.push(cfg_diag(format!("unknown field '{name}'"), rel));
             }
         }
     }
@@ -691,7 +679,6 @@ fn check_section(
         check_unknown_fields(nested, allowed, rel, out);
     } else if map_get(map, section).is_some() {
         out.push(cfg_diag(
-            "CFG002",
             format!("field '{section}' must be a mapping"),
             rel,
         ));
@@ -703,7 +690,6 @@ fn check_string_list(
     section: &str,
     field: &str,
     rel: &str,
-    id: &str,
     check_item: impl Fn(&str) -> Option<String>,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -716,7 +702,7 @@ fn check_string_list(
     for item in items {
         if let Some(text) = item.as_str() {
             if let Some(message) = check_item(text) {
-                out.push(cfg_diag(id, message, rel));
+                out.push(cfg_diag(message, rel));
             }
         }
     }
@@ -746,7 +732,7 @@ fn check_exceptions(value: Option<&Value>, rel: &str, out: &mut Vec<Diagnostic>)
     };
     for item in items {
         let Some(map) = item.as_mapping() else {
-            out.push(cfg_diag("CFG008", "exception entry must be a mapping", rel));
+            out.push(cfg_diag("exception entry must be a mapping", rel));
             continue;
         };
         check_unknown_fields(map, EXCEPTION_KEYS, rel, out);
@@ -754,7 +740,6 @@ fn check_exceptions(value: Option<&Value>, rel: &str, out: &mut Vec<Diagnostic>)
             match map_get(map, required).and_then(Value::as_str) {
                 Some(s) if !s.trim().is_empty() => {}
                 _ => out.push(cfg_diag(
-                    "CFG008",
                     format!("exception missing required field '{required}'"),
                     rel,
                 )),
@@ -781,22 +766,21 @@ fn validate_config_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) {
         match map_get(project, "languages") {
             Some(Value::String(text)) => {
                 if let Some(message) = check_language_name(text) {
-                    out.push(cfg_diag("CFG004", message, rel));
+                    out.push(cfg_diag(message, rel));
                 }
             }
             Some(Value::Sequence(items)) => {
                 for item in items {
                     if let Some(text) = item.as_str() {
                         if let Some(message) = check_language_name(text) {
-                            out.push(cfg_diag("CFG004", message, rel));
+                            out.push(cfg_diag(message, rel));
                         }
                     } else {
-                        out.push(cfg_diag("CFG004", "language entry must be a string", rel));
+                        out.push(cfg_diag("language entry must be a string", rel));
                     }
                 }
             }
             Some(_) => out.push(cfg_diag(
-                "CFG004",
                 "project.languages must be 'auto' or a list of language names",
                 rel,
             )),
@@ -804,24 +788,8 @@ fn validate_config_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) {
         }
     }
 
-    check_string_list(
-        map,
-        "detection",
-        "supported",
-        rel,
-        "CFG004",
-        check_language_name,
-        out,
-    );
-    check_string_list(
-        map,
-        "paths",
-        "exclude",
-        rel,
-        "CFG005",
-        check_exclude_pattern,
-        out,
-    );
+    check_string_list(map, "detection", "supported", rel, check_language_name, out);
+    check_string_list(map, "paths", "exclude", rel, check_exclude_pattern, out);
 }
 
 fn validate_policies_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) {
@@ -841,7 +809,6 @@ fn validate_policies_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) 
         "complexity",
         "exclusions",
         rel,
-        "CFG005",
         check_exclude_pattern,
         out,
     );
@@ -850,7 +817,6 @@ fn validate_policies_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) 
         "git",
         "prohibited_files",
         rel,
-        "CFG005",
         check_exclude_pattern,
         out,
     );
@@ -875,7 +841,6 @@ fn validate_workflow_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) 
         let workflow_name = name.as_str().unwrap_or("<invalid>");
         let Some(def_map) = def.as_mapping() else {
             out.push(cfg_diag(
-                "CFG002",
                 format!("workflow '{workflow_name}' must be a mapping"),
                 rel,
             ));
@@ -887,15 +852,10 @@ fn validate_workflow_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) 
                 match task.as_str() {
                     Some(name) if valid_task_name(name) => {}
                     Some(name) => out.push(cfg_diag(
-                        "CFG007",
                         format!("invalid workflow task name '{name}'"),
                         rel,
                     )),
-                    None => out.push(cfg_diag(
-                        "CFG007",
-                        "workflow task name must be a string",
-                        rel,
-                    )),
+                    None => out.push(cfg_diag("workflow task name must be a string", rel)),
                 }
             }
         }
@@ -909,36 +869,30 @@ fn validate_baseline_file(root: &Path, out: &mut Vec<Diagnostic>) {
         return;
     }
     let Ok(text) = fs::read_to_string(&path) else {
-        out.push(cfg_diag("CFG002", "cannot read baseline.json", rel));
+        out.push(cfg_diag("cannot read baseline.json", rel));
         return;
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        out.push(cfg_diag("CFG002", "invalid baseline JSON", rel));
+        out.push(cfg_diag("invalid baseline JSON", rel));
         return;
     };
     let Some(map) = value.as_object() else {
-        out.push(cfg_diag("CFG002", "baseline must be a JSON object", rel));
+        out.push(cfg_diag("baseline must be a JSON object", rel));
         return;
     };
     match map.get("version").and_then(|v| v.as_u64()) {
         Some(1) => {}
         Some(other) => out.push(cfg_diag(
-            "CFG001",
             format!("unsupported baseline.json schema version {other}; expected 1"),
             rel,
         )),
         None => out.push(cfg_diag(
-            "CFG001",
             "missing or invalid baseline.json schema version; expected 1",
             rel,
         )),
     }
     let Ok(baseline) = serde_json::from_value::<Baseline>(value) else {
-        out.push(cfg_diag(
-            "CFG006",
-            "baseline entries do not match the v1 schema",
-            rel,
-        ));
+        out.push(cfg_diag("baseline entries do not match the v1 schema", rel));
         return;
     };
     for entry in &baseline.entries {
@@ -946,7 +900,6 @@ fn validate_baseline_file(root: &Path, out: &mut Vec<Diagnostic>) {
             && entry.fingerprint.chars().all(|c| c.is_ascii_hexdigit());
         if !valid_fingerprint {
             out.push(cfg_diag(
-                "CFG006",
                 format!(
                     "invalid fingerprint '{}' for rule '{}'",
                     entry.fingerprint, entry.rule_id
@@ -956,14 +909,12 @@ fn validate_baseline_file(root: &Path, out: &mut Vec<Diagnostic>) {
         }
         if entry.rule_id.trim().is_empty() || entry.path.trim().is_empty() {
             out.push(cfg_diag(
-                "CFG006",
                 "baseline entry requires non-empty rule_id and path",
                 rel,
             ));
         }
         if entry.path.contains('\\') || entry.path.starts_with('/') {
             out.push(cfg_diag(
-                "CFG006",
                 format!(
                     "baseline path '{}' is not a relative POSIX path",
                     entry.path

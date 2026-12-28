@@ -132,7 +132,7 @@ pub fn build_run_report(
     }
 }
 
-/// Produce deduplicated `TOOL001` diagnostics for required tools whose status
+/// Produce deduplicated missing-tool diagnostics for required tools whose status
 /// reports the executable as unavailable.
 pub fn required_tool_failures(statuses: &[ToolStatus], tasks: &[Task]) -> Vec<Diagnostic> {
     fn matching_status<'a>(statuses: &'a [ToolStatus], tool: &Tool) -> Option<&'a ToolStatus> {
@@ -182,7 +182,6 @@ pub fn required_tool_failures(statuses: &[ToolStatus], tasks: &[Task]) -> Vec<Di
             });
 
         diagnostics.push(Diagnostic {
-            id: "TOOL001".to_string(),
             class: ErrorClass::MissingTool,
             severity: Severity::Critical,
             message: format!(
@@ -191,7 +190,6 @@ pub fn required_tool_failures(statuses: &[ToolStatus], tasks: &[Task]) -> Vec<Di
             ),
             path: None,
             line: None,
-            rule_id: None,
             rationale: None,
             remediation: Some(hint),
             baseline_status: None,

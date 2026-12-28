@@ -93,9 +93,10 @@ fn find_root_walks_up_to_git_or_repoctl_marker() {
     fs::create_dir_all(&nested).unwrap();
     std::env::set_current_dir(&nested).unwrap();
     let found = find_root().expect("find git root");
-    // getcwd() resolves symlinks on macOS (/var -> /private/var), so canonicalize.
+    // Canonicalize both sides: getcwd() resolves symlinks on macOS
+    // (/var -> /private/var) and may use 8.3 short names on Windows.
     let expected = std::fs::canonicalize(repo.path()).unwrap();
-    assert_eq!(found, repoctl::model::normalize_path(&expected));
+    assert_eq!(std::fs::canonicalize(&found).unwrap(), expected);
 
     let plain = tempfile::tempdir().unwrap();
     write(plain.path(), ".repoctl/config.yaml", "version: 1\n");
@@ -104,7 +105,7 @@ fn find_root_walks_up_to_git_or_repoctl_marker() {
     std::env::set_current_dir(&plain_nested).unwrap();
     let found = find_root().expect("find .repoctl root");
     let expected_plain = std::fs::canonicalize(plain.path()).unwrap();
-    assert_eq!(found, repoctl::model::normalize_path(&expected_plain));
+    assert_eq!(std::fs::canonicalize(&found).unwrap(), expected_plain);
 
     let empty = tempfile::tempdir().unwrap();
     std::env::set_current_dir(empty.path()).unwrap();

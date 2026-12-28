@@ -32,7 +32,7 @@ fn result(id: &str, status: TaskStatus, duration_ms: u64) -> TaskResult {
         tool_version: Some("1.0.0".to_string()),
         command: Some(vec!["/bin/echo".to_string(), id.to_string()]),
         diagnostics: if status == TaskStatus::Failed {
-            vec![repoctl::error::Diagnostic::error("TOOL003", "failed badly")]
+            vec![repoctl::error::Diagnostic::error("failed badly")]
         } else {
             Vec::new()
         },
@@ -197,7 +197,7 @@ fn required_tool_failures_dedup_and_include_install_hint() {
 
     let diags = required_tool_failures(&statuses, &[fmt, lint, type_task]);
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].id, "TOOL001");
+    assert!(diags[0].message.contains("Required tool 'ruff'"));
     assert_eq!(diags[0].class, ErrorClass::MissingTool);
     assert_eq!(diags[0].severity, Severity::Critical);
     assert!(diags[0]
@@ -219,7 +219,6 @@ fn output_formatting_shows_status_durations_diagnostics_and_verbose_details() {
     assert!(plain.contains("[FAIL] py:.:lint"));
     assert!(plain.contains("[SKIP] py:.:typecheck"));
     assert!(plain.contains("12ms"));
-    assert!(plain.contains("TOOL003"));
     assert!(plain.contains("failed badly"));
     assert!(!plain.contains("stdout-py:.:fmt"));
 
@@ -233,13 +232,10 @@ fn output_formatting_shows_status_durations_diagnostics_and_verbose_details() {
         "check",
         Path::new("."),
         results,
-        vec![repoctl::error::Diagnostic::error(
-            "TOOL001",
-            "missing required tool",
-        )],
+        vec![repoctl::error::Diagnostic::error("missing required tool")],
     );
     let rendered = format_run_report(&report, false);
     assert!(rendered.contains("run 'check' (failed): 1 passed, 1 failed, 1 skipped, 0 cancelled"));
-    assert!(rendered.contains("TOOL001"));
+    assert!(rendered.contains("missing required tool"));
     assert!(rendered.contains("[FAIL] py:.:lint"));
 }

@@ -51,7 +51,11 @@ fn exit_code_stdout_stderr_and_diagnostic_tool003() {
     assert_eq!(result.stderr, "err-line\n");
     assert_eq!(result.diagnostics.len(), 1);
     let diag = &result.diagnostics[0];
-    assert_eq!(diag.id, "TOOL003");
+    assert!(
+        diag.message.contains("failed with exit code 7"),
+        "{}",
+        diag.message
+    );
     assert_eq!(diag.class, ErrorClass::ToolFailure);
     assert!(diag.message.contains('7'), "{}", diag.message);
     assert!(diag.message.contains("err-line"), "{}", diag.message);
@@ -69,7 +73,7 @@ fn timeout_terminates_child_and_grandchild() {
     let result = run_one(root.path(), &task).expect("run_one");
     assert_eq!(result.status, TaskStatus::Failed);
     assert_eq!(result.exit_code, None);
-    assert_eq!(result.diagnostics[0].id, "TOOL004");
+    assert!(result.diagnostics[0].message.contains("timed out after 1s"));
     assert!(
         start.elapsed() < Duration::from_secs(8),
         "timeout took too long"
@@ -105,7 +109,11 @@ fn missing_required_tool_fails_with_tool001_and_install_hint() {
     assert_eq!(result.status, TaskStatus::Failed);
     assert_eq!(result.exit_code, None);
     let diag = &result.diagnostics[0];
-    assert_eq!(diag.id, "TOOL001");
+    assert!(
+        diag.message.contains("was not found in PATH"),
+        "{}",
+        diag.message
+    );
     assert_eq!(diag.class, ErrorClass::MissingTool);
     assert_eq!(diag.severity, repoctl::error::Severity::Critical);
     assert!(diag
@@ -130,7 +138,7 @@ fn missing_optional_and_unavailable_tools_are_skipped_tool002() {
     let result = run_one(root.path(), &optional).expect("run_one");
     assert_eq!(result.status, TaskStatus::Skipped);
     assert_eq!(result.exit_code, None);
-    assert_eq!(result.diagnostics[0].id, "TOOL002");
+    assert!(result.diagnostics[0].message.contains("Optional tool"));
     assert!(result.diagnostics[0].skipped);
 
     let mut skipped = Task::skipped(
@@ -143,7 +151,6 @@ fn missing_optional_and_unavailable_tools_are_skipped_tool002() {
     skipped.requirement = Requirement::Unavailable;
     let result = run_one(root.path(), &skipped).expect("run_one");
     assert_eq!(result.status, TaskStatus::Skipped);
-    assert_eq!(result.diagnostics[0].id, "TOOL002");
     assert!(result.diagnostics[0]
         .message
         .contains("No typechecker configured for JavaScript"));

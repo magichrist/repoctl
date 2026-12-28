@@ -23,10 +23,9 @@ pub fn format_kaizen_report(report: &KaizenReport, verbose: bool) -> String {
             None => finding.path.clone(),
         };
         lines.push(format!(
-            "[{}] [{}] {} {}: {}",
+            "[{}] [{}] {}: {}",
             finding.baseline_status.as_str(),
             finding.severity.as_str(),
-            finding.rule_id,
             location,
             finding.message
         ));
@@ -52,9 +51,6 @@ pub fn format_kaizen_report(report: &KaizenReport, verbose: bool) -> String {
 
     if report.findings.is_empty() {
         lines.push("No findings.".to_string());
-    }
-    if verbose && !report.rules_evaluated.is_empty() {
-        lines.push(format!("Rules: {}", report.rules_evaluated.join(", ")));
     }
     // Keep explicit status mention in the summary for always-failing findings.
     if report

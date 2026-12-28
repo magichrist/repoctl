@@ -52,7 +52,7 @@ pub fn validate(
         detail: policy_detail,
     });
 
-    let missing_tool_ids: Vec<String> = run
+    let missing_tools: Vec<String> = run
         .diagnostics
         .iter()
         .chain(run.tasks.iter().flat_map(|t| t.diagnostics.iter()))
@@ -60,10 +60,10 @@ pub fn validate(
             d.class == ErrorClass::MissingTool
                 && matches!(d.severity, Severity::Critical | Severity::High)
         })
-        .map(|d| d.id.clone())
+        .map(|d| d.tool.clone().unwrap_or_else(|| d.message.clone()))
         .collect();
     let run_passed = run.status == RunStatus::Passed && run.summary.failed == 0;
-    let run_ok = run_passed && missing_tool_ids.is_empty();
+    let run_ok = run_passed && missing_tools.is_empty();
     let mut run_detail = format!(
         "run status: {}; passed: {}, failed: {}, skipped: {}, cancelled: {}",
         run_status_label(run.status),
@@ -72,10 +72,10 @@ pub fn validate(
         run.summary.skipped,
         run.summary.cancelled
     );
-    if !missing_tool_ids.is_empty() {
+    if !missing_tools.is_empty() {
         run_detail.push_str(&format!(
             "; critical missing tools: {}",
-            missing_tool_ids.join(", ")
+            missing_tools.join(", ")
         ));
     }
     checks.push(AgentCheck {

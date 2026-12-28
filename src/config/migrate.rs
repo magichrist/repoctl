@@ -19,11 +19,11 @@ const POLICY_KEYS: &[&str] = &[
 ];
 
 /// Reject any schema version other than the expected one with a stable
-/// `CFG001` diagnostic identifier.
+/// descriptive diagnostic message.
 pub fn check_version(version: u32, expected: u32, file: &str) -> Result<()> {
     if version != expected {
         return Err(RepoctlError::Configuration(format!(
-            "CFG001: unsupported {file} schema version {version}; expected {expected}"
+            "unsupported {file} schema version {version}; expected {expected}"
         )));
     }
     Ok(())
@@ -41,7 +41,7 @@ pub fn migrate_yaml_map(version: u32, value: &Value) -> Result<(u32, Value)> {
         1 => Ok((1, value.clone())),
         0 => migrate_v0(value),
         other => Err(RepoctlError::Configuration(format!(
-            "CFG001: unsupported configuration schema version {other}; expected 1"
+            "unsupported configuration schema version {other}; expected 1"
         ))),
     }
 }
@@ -49,7 +49,7 @@ pub fn migrate_yaml_map(version: u32, value: &Value) -> Result<(u32, Value)> {
 fn migrate_v0(value: &Value) -> Result<(u32, Value)> {
     let Some(original) = value.as_mapping() else {
         return Err(RepoctlError::Configuration(
-            "CFG002: expected a YAML mapping at the document root".to_string(),
+            "expected a YAML mapping at the document root".to_string(),
         ));
     };
 
@@ -61,7 +61,7 @@ fn migrate_v0(value: &Value) -> Result<(u32, Value)> {
     } else {
         serde_yaml::to_value(Config::default())
     }
-    .map_err(|e| RepoctlError::Configuration(format!("CFG002: default schema: {e}")))?;
+    .map_err(|e| RepoctlError::Configuration(format!("default schema: {e}")))?;
     let Some(default_map) = defaults.as_mapping() else {
         return Err(RepoctlError::Internal(
             "default schema is not a YAML mapping".to_string(),

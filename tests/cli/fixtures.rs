@@ -114,8 +114,5 @@ fn unsupported_config_version_is_rejected() {
     );
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("version") || stderr.contains("CFG001"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("version"), "{stderr}");
 }
