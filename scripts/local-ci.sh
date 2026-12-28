@@ -6,30 +6,30 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 step() {
-  printf '\n==> %s\n' "$1"
+  printf '==> %s\n' "$1"
 }
 
 step "cargo fmt --check"
-cargo fmt --check
+cargo fmt --check --quiet
 
 step "cargo clippy --all-targets --all-features -- -D warnings"
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --quiet --all-targets --all-features -- -D warnings
 
 step "cargo test --all-targets"
-cargo test --all-targets
+cargo test --quiet --all-targets
 
 step "cargo test --doc"
-cargo test --doc
+cargo test --quiet --doc
 
 step "cargo build"
-cargo build
+cargo build --quiet
 
 step "CLI smoke tests"
 BIN=./target/debug/repoctl
-"$BIN" --version
+"$BIN" --version >/dev/null
 "$BIN" detect >/dev/null
 "$BIN" inspect >/dev/null
 "$BIN" agent >/dev/null
-"$BIN" doctor || test "$?" -eq 3
+"$BIN" doctor >/dev/null || test "$?" -eq 3
 
-printf '\nLocal CI passed; safe to push.\n'
+printf 'Local CI passed; safe to push.\n'
