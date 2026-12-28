@@ -158,7 +158,8 @@ fn init_creates_all_files_and_preserves_existing() {
     assert_eq!(ci_yaml["name"], "CI");
     assert!(ci.contains("repoctl check"));
     assert!(ci.contains("repoctl verify"));
-    assert!(ci.contains("continue-on-error: ${{ matrix.os == 'windows-latest' }}"));
+    assert!(ci.contains("os: [ubuntu-latest, macos-latest]"));
+    assert!(!ci.contains("windows-latest"));
     assert!(!ci.contains("cargo run --"));
     assert!(!ci.contains("\\n"));
 

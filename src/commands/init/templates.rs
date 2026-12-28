@@ -470,12 +470,10 @@ jobs:
 
   cross-platform:
     name: Build and check (${{ matrix.os }})
-    # macOS and Linux are primary; Windows checks are advisory.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
