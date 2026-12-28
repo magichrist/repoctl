@@ -22,8 +22,9 @@ const MAX_EVIDENCE_PER_LANGUAGE: usize = 64;
 
 pub fn detect(root: &Path, config: &Config) -> Result<Project> {
     let files = crate::project::scanner::scan(root, config)?;
-    let rel_paths: Vec<String> = files.iter().map(|c| c.path.clone()).collect();
-    let languages = detect_languages_impl(&files, &rel_paths, root, config);
+    let evidence = evidence_files(&files);
+    let rel_paths: Vec<String> = evidence.iter().map(|c| c.path.clone()).collect();
+    let languages = detect_languages_impl(&evidence, &rel_paths, root, config);
     let (packages, workspaces) = detect_packages_impl(root, config, &rel_paths);
 
     let mut counts = FileCounts {
@@ -83,8 +84,9 @@ pub fn detect_languages(
     root: &Path,
     config: &Config,
 ) -> Vec<LanguageDetection> {
-    let rel_paths = rel_paths(root, config);
-    detect_languages_impl(files, &rel_paths, root, config)
+    let evidence = evidence_files(files);
+    let rel_paths = evidence.iter().map(|c| c.path.clone()).collect::<Vec<_>>();
+    detect_languages_impl(&evidence, &rel_paths, root, config)
 }
 
 pub fn detect_packages(root: &Path, config: &Config) -> (Vec<Package>, Vec<Workspace>) {
@@ -92,9 +94,33 @@ pub fn detect_packages(root: &Path, config: &Config) -> (Vec<Package>, Vec<Works
     detect_packages_impl(root, config, &rel_paths)
 }
 
+/// Only implementation source, tests, and manifests infer project languages.
+/// Fixtures, examples, generated files, vendored code, and build outputs must
+/// never introduce phantom languages or packages into agent context or gates.
+fn evidence_files(files: &[Classification]) -> Vec<Classification> {
+    files
+        .iter()
+        .filter(|f| {
+            !matches!(
+                f.class,
+                FileClass::ExampleOrFixture
+                    | FileClass::Generated
+                    | FileClass::Vendored
+                    | FileClass::BuildOutput
+            )
+        })
+        .cloned()
+        .collect()
+}
+
 fn rel_paths(root: &Path, config: &Config) -> Vec<String> {
     crate::project::scanner::scan(root, config)
-        .map(|files| files.into_iter().map(|f| f.path).collect())
+        .map(|files| {
+            evidence_files(&files)
+                .into_iter()
+                .map(|f| f.path.clone())
+                .collect()
+        })
         .unwrap_or_default()
 }
 

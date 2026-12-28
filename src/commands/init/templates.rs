@@ -101,6 +101,9 @@ fn build_config(detected: &[Language]) -> Config {
 
 pub(crate) fn write_config_yaml(ctx: &InitContext<'_>) -> Result<String> {
     let mut config = build_config(ctx.detected);
+    if !ctx.project.name.trim().is_empty() && ctx.project.name != "unknown" {
+        config.project.name = Some(ctx.project.name.clone());
+    }
     for lang in ctx.detected {
         let tools = language_tools(*lang);
         match lang {

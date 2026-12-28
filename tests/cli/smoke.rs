@@ -229,6 +229,54 @@ fn init_creates_all_files_and_preserves_existing() {
 }
 
 #[test]
+fn init_config_and_policies_follow_detected_languages() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_git(root);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("tests/fixtures/js")).unwrap();
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    std::fs::write(
+        root.join("tests/fixtures/js/package.json"),
+        r#"{"name":"sample","version":"1.0.0"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("tests/fixtures/js/index.js"),
+        "export const x = 1;\n",
+    )
+    .unwrap();
+
+    let out = run(root, &["init", "--format", "json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(json["detected_languages"], serde_json::json!(["rust"]));
+
+    let config: Value =
+        serde_yaml::from_str(&std::fs::read_to_string(root.join(".repoctl/config.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(config["project"]["name"], "app");
+    assert_eq!(config["project"]["languages"], serde_json::json!(["rust"]));
+    assert!(config["tools"].get("rust").is_some());
+    assert!(config["tools"].get("javascript").is_none());
+
+    let policies: Value = serde_yaml::from_str(
+        &std::fs::read_to_string(root.join(".repoctl/policies.yaml")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        policies["architecture"]["ownership_file"],
+        "docs/ownership.yaml"
+    );
+    assert!(root.join("docs/ownership.yaml").is_file());
+}
+
+#[test]
 fn init_adapts_to_multiple_languages_and_seeds_baseline() {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();

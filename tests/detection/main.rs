@@ -445,6 +445,36 @@ fn javascript_and_typescript_detected_independently() {
 }
 
 #[test]
+fn fixtures_do_not_introduce_phantom_languages_or_packages() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(root, "src/lib.rs", "pub fn f() {}\n");
+    write(
+        root,
+        "tests/fixtures/sample/package.json",
+        "{\"name\":\"sample\"}\n",
+    );
+    write(
+        root,
+        "tests/fixtures/sample/index.js",
+        "export const x = 1;\n",
+    );
+    write(root, "tests/fixtures/app.py", "def f():\n    pass\n");
+
+    let config = Config::default();
+    let project = detect(root, &config).unwrap();
+    let languages: Vec<Language> = project.languages.iter().map(|d| d.language).collect();
+    assert_eq!(languages, vec![Language::Rust], "{languages:?}");
+    assert_eq!(project.packages.len(), 1);
+    assert_eq!(project.packages[0].name, "app");
+}
+
+#[test]
 fn conventional_paths_and_config_filters_are_respected() {
     // requirements.txt alone: lower confidence than manifests.
     let dir = TempDir::new().unwrap();
