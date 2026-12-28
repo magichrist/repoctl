@@ -5,12 +5,15 @@ use repoctl::error::ErrorClass;
 use repoctl::execution::runner::{run_one, run_tasks};
 use repoctl::model::{Requirement, Task, TaskStatus};
 
-use crate::common::{argv_task, is_alive, shell, tool};
+#[cfg(unix)]
+use crate::common::is_alive;
+use crate::common::{argv_task, shell_args, shell_task, tool};
 
 fn temp_root() -> tempfile::TempDir {
     tempfile::tempdir().expect("create temp root")
 }
 
+#[cfg(unix)]
 #[test]
 fn argv_only_execution_never_interpolates_shell() {
     let root = temp_root();
@@ -21,14 +24,8 @@ fn argv_only_execution_never_interpolates_shell() {
         "a & b | c > out",
         "üñîcode spaced",
     ];
-    let mut argv = vec![shell()];
-    if cfg!(unix) {
-        // `/bin/echo` prints literal arguments, proving no shell interpretation.
-        argv = vec!["/bin/echo"];
-    } else {
-        argv.push("/c");
-        argv.push("echo");
-    }
+    // `/bin/echo` prints literal arguments, proving no shell interpretation.
+    let mut argv = vec!["/bin/echo"];
     argv.extend_from_slice(&args);
     let task = argv_task("argv:.:echo", &argv);
 
@@ -40,11 +37,12 @@ fn argv_only_execution_never_interpolates_shell() {
     assert!(!root.path().join("out").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn exit_code_stdout_stderr_and_diagnostic_tool003() {
     let root = temp_root();
     let script = "printf 'out-line\\n'; printf 'err-line\\n' >&2; exit 7";
-    let task = argv_task("sh:.:fail", &[shell(), "-c", script]);
+    let task = shell_task("sh:.:fail", script);
 
     let result = run_one(root.path(), &task).expect("run_one");
     assert_eq!(result.status, TaskStatus::Failed);
@@ -199,11 +197,16 @@ fn task_env_overrides_clean_environment() {
     let root = temp_root();
     let key = "REPOCTL_TEST_ENV_SENTINEL_7B2";
     std::env::set_var(key, "should-not-leak");
-    let command = [shell(), "-c"];
-    let script = format!("printf '%s' \"${{{key}:-unset}}\"");
+    let script = if cfg!(unix) {
+        format!("printf '%s' \"${{{key}:-unset}}\"")
+    } else {
+        format!("if defined {key} (echo %{key}%) else (echo unset)")
+    };
+    let argv = shell_args(&script);
+    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
 
-    let clean = argv_task("env:.:clean", &[command[0], command[1], &script]);
-    let mut explicit = argv_task("env:.:explicit", &[command[0], command[1], &script]);
+    let clean = argv_task("env:.:clean", &refs);
+    let mut explicit = argv_task("env:.:explicit", &refs);
     explicit
         .env
         .insert(key.to_string(), "explicit-value".to_string());
@@ -212,16 +215,17 @@ fn task_env_overrides_clean_environment() {
     std::env::remove_var(key);
 
     assert_eq!(results[0].status, TaskStatus::Passed);
-    assert_eq!(results[0].stdout, "unset");
+    assert_eq!(results[0].stdout.trim(), "unset");
     assert_eq!(results[1].status, TaskStatus::Passed);
-    assert_eq!(results[1].stdout, "explicit-value");
+    assert_eq!(results[1].stdout.trim(), "explicit-value");
 }
 
+#[cfg(unix)]
 #[test]
 fn bounded_concurrency_preserves_deterministic_order() {
     let root = temp_root();
     let tasks: Vec<Task> = (0..6)
-        .map(|i| argv_task(&format!("parallel:.:{i}"), &[shell(), "-c", "sleep 0.2"]))
+        .map(|i| shell_task(&format!("parallel:.:{i}"), "sleep 0.2"))
         .collect();
 
     let start = Instant::now();
@@ -289,8 +293,8 @@ fn tool_version_is_probed_at_most_once_per_tool() {
 #[test]
 fn run_tasks_collects_normal_failures_without_returning_err() {
     let root = temp_root();
-    let pass = argv_task("mix:.:pass", &[shell(), "-c", "exit 0"]);
-    let fail = argv_task("mix:.:fail", &[shell(), "-c", "exit 2"]);
+    let pass = shell_task("mix:.:pass", "exit 0");
+    let fail = shell_task("mix:.:fail", "exit 2");
     let mut skipped = argv_task("mix:.:skip", &["repoctl-missing-tool-xyz"]);
     skipped.requirement = Requirement::Optional;
 
@@ -301,6 +305,7 @@ fn run_tasks_collects_normal_failures_without_returning_err() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn relative_local_executable_is_resolved_against_cwd() {
     let root = temp_root();

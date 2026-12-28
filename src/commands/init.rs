@@ -13,7 +13,7 @@ use crate::config::schema::{
     default_excludes, AutoOrPaths, Config, DetectionConfig, LanguagesSetting, PathsConfig,
     Policies, ToolSelection,
 };
-use crate::error::{EXIT_OK, Result};
+use crate::error::{Result, EXIT_OK};
 use crate::model::{Language, OutputFormat};
 use crate::project;
 
@@ -133,15 +133,19 @@ fn write_baseline_json(root: &Path) -> Result<String> {
 /// invariants and review bar.
 fn write_invariants_md(root: &Path) -> Result<String> {
     let path = root.join("docs/invariants.md");
-    let mut lines: Vec<String> = Vec::new();
-    lines.push("# Architecture invariants and review bar".to_string());
-    lines.push("".to_string());
-    lines.push("Status: normative".to_string());
-    lines.push("".to_string());
+    let mut lines: Vec<String> = vec![
+        "# Architecture invariants and review bar".to_string(),
+        String::new(),
+        "Status: normative".to_string(),
+        String::new(),
+    ];
     lines.push(
-        "Enforce rules with types, `src/cli/`, `src/commands/`, `src/policy/`, and CI diff".to_string(),
+        "Enforce rules with types, `src/cli/`, `src/commands/`, `src/policy/`, and CI diff"
+            .to_string(),
     );
-    lines.push("ratchets first; keep prose here to locate owners or guide review judgment.".to_string());
+    lines.push(
+        "ratchets first; keep prose here to locate owners or guide review judgment.".to_string(),
+    );
     lines.push("".to_string());
     lines.push("## Where each rule lives".to_string());
     lines.push("".to_string());
@@ -192,30 +196,32 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push(
         "  or `pub` types to `pub` for cross-file helpers (prefer free `pub fn`s;".to_string(),
     );
-    lines.push(
-        "  `pub fn Type::method` on a `pub` type only for dot syntax). Keep".to_string(),
-    );
+    lines.push("  `pub fn Type::method` on a `pub` type only for dot syntax). Keep".to_string());
     lines.push("  test-only helpers/oracles in `*_tests.rs`.".to_string());
     lines.push("- **Passive, read-only checks.** `detect`, `inspect`, `doctor`,".to_string());
     lines.push(
         "  `check`, and `verify` must never mutate project files; only `--version`".to_string(),
     );
     lines.push("  probes are used for tool discovery.".to_string());
-    lines.push("- **Argument arrays only.** Subprocesses use `Command::new(...).args(...)`;".to_string());
-    lines.push("  never shell-interpolated command strings.".to_string());
-    lines.push("- **Missing required tools fail.** A required executable that is not on".to_string());
-    lines.push("  PATH is a failure (`ErrorClass::MissingTool`, exit 3); optional missing".to_string());
     lines.push(
-        "  tools are reported as skipped with a reason, never as passed.".to_string(),
+        "- **Argument arrays only.** Subprocesses use `Command::new(...).args(...)`;".to_string(),
     );
+    lines.push("  never shell-interpolated command strings.".to_string());
+    lines.push(
+        "- **Missing required tools fail.** A required executable that is not on".to_string(),
+    );
+    lines.push(
+        "  PATH is a failure (`ErrorClass::MissingTool`, exit 3); optional missing".to_string(),
+    );
+    lines.push("  tools are reported as skipped with a reason, never as passed.".to_string());
     lines.push("- **No silent baseline mutation.** Baseline refresh is explicit and".to_string());
     lines.push(
         "  reviewable; agents cannot bypass failing checks by editing baselines.".to_string(),
     );
-    lines.push("- **No new bespoke caches or hand-rolled keys.** Outside the digest/store".to_string());
     lines.push(
-        "  owners below, add no persistent cache, sidecar, `*_DOMAIN` const,".to_string(),
+        "- **No new bespoke caches or hand-rolled keys.** Outside the digest/store".to_string(),
     );
+    lines.push("  owners below, add no persistent cache, sidecar, `*_DOMAIN` const,".to_string());
     lines.push("  raw hash derive, or custom key-framing helper for compiler caching.".to_string());
     lines.push("".to_string());
     lines.push("## Canonical owners".to_string());
@@ -262,12 +268,13 @@ fn write_invariants_md(root: &Path) -> Result<String> {
         "to `cargo fmt`, `cargo clippy`, and CI ratchets (not line-count rules).".to_string(),
     );
     lines.push("".to_string());
-    lines.push("1. **New cache/domain?** Reuses `Stage<R>`, `store_v2`, or an existing pruned".to_string());
     lines.push(
-        "   cache (no new sidecar or `*_DOMAIN`)?".to_string(),
+        "1. **New cache/domain?** Reuses `Stage<R>`, `store_v2`, or an existing pruned".to_string(),
     );
+    lines.push("   cache (no new sidecar or `*_DOMAIN`)?".to_string());
     lines.push("2. **New hash/key?** Uses the digest/envelope owner; full 256-bit,".to_string());
-    lines.push("   framed, tagged, order-honest, `stat`-free, non-zero; version bumped".to_string());
+    lines
+        .push("   framed, tagged, order-honest, `stat`-free, non-zero; version bumped".to_string());
     lines.push("   on input changes?".to_string());
     lines.push("3. **Duplicate or workaround?** Reuses/extends the canonical owner".to_string());
     lines.push(
@@ -277,18 +284,14 @@ fn write_invariants_md(root: &Path) -> Result<String> {
     lines.push(
         "   `pub` widening, or compat shims; old path deleted with its last caller),".to_string(),
     );
-    lines.push(
-        "   matches style, honest `needs`/`fails`/`///` comments?".to_string(),
-    );
+    lines.push("   matches style, honest `needs`/`fails`/`///` comments?".to_string());
     lines.push("5. **New env var/flag/bypass?** Justified (no hidden bypass or".to_string());
     lines.push("   unimplemented `--help` flag), via `src/config/`, in clap schema?".to_string());
-    lines.push("6. **Correctness, proof, rent?** Zero soundness bugs or in-diff defects;".to_string());
     lines.push(
-        "   complexity pays rent; tests cover it; non-trivial `perf` shows a".to_string(),
+        "6. **Correctness, proof, rent?** Zero soundness bugs or in-diff defects;".to_string(),
     );
-    lines.push(
-        "   measured before/after win?".to_string(),
-    );
+    lines.push("   complexity pays rent; tests cover it; non-trivial `perf` shows a".to_string());
+    lines.push("   measured before/after win?".to_string());
     lines.push("".to_string());
 
     std::fs::create_dir_all(path.parent().unwrap())?;
@@ -312,7 +315,9 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push(format!("Languages: {langs_list}"));
     lines.push("".to_string());
     lines.push("## Before changing code".to_string());
-    lines.push("1. Run `repoctl agent` and read this file plus `docs/ownership.yaml` and".to_string());
+    lines.push(
+        "1. Run `repoctl agent` and read this file plus `docs/ownership.yaml` and".to_string(),
+    );
     lines.push("   `docs/invariants.md`.".to_string());
     lines.push("2. Identify affected modules and propose a concise plan.".to_string());
     lines.push("".to_string());
@@ -320,13 +325,19 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("- Modify the canonical owner; avoid duplicate implementations.".to_string());
     lines.push("- Add/update tests in `tests/` for behavior changes.".to_string());
     lines.push("- Do not weaken policies or edit baseline files to make checks pass.".to_string());
-    lines.push("- Never silently skip missing required tools; report skipped checks honestly.".to_string());
+    lines.push(
+        "- Never silently skip missing required tools; report skipped checks honestly.".to_string(),
+    );
     lines.push("".to_string());
     lines.push("## Before completion".to_string());
-    lines.push("1. Run focused tests (`repoctl test --all` or your repo's test command).".to_string());
+    lines.push(
+        "1. Run focused tests (`repoctl test --all` or your repo's test command).".to_string(),
+    );
     lines.push("2. Run `repoctl check` and `repoctl commit-gate -m <message>`.".to_string());
     lines.push("3. Inspect the complete Git diff.".to_string());
-    lines.push("4. Report changed files, checks/results, skipped checks, and remaining risks.".to_string());
+    lines.push(
+        "4. Report changed files, checks/results, skipped checks, and remaining risks.".to_string(),
+    );
     lines.push("".to_string());
     lines.push("For broad or release-impacting changes, run `repoctl verify`.".to_string());
     lines.push("".to_string());
@@ -335,7 +346,9 @@ fn write_agents_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("## GitHub issues".to_string());
     lines.push("1. Search existing issues; link if one matches.".to_string());
     lines.push("2. If none: title = conventional-commit summary; body = what/why/how tested/linked issue(s).".to_string());
-    lines.push("3. Tags: related issue numbers, or leave empty if none. Publish the issue.".to_string());
+    lines.push(
+        "3. Tags: related issue numbers, or leave empty if none. Publish the issue.".to_string(),
+    );
     lines.push("".to_string());
     lines.push("Never mutate `.repoctl/` or `baseline.json` directly; use `--refresh`".to_string());
     lines.push("to rebuild the baseline. Never silently skip missing required tools.".to_string());
@@ -385,7 +398,9 @@ fn write_agents_skill_md(root: &Path, detected: &[Language]) -> Result<String> {
     lines.push("## GitHub issues".to_string());
     lines.push("1. Search existing issues; link if one matches.".to_string());
     lines.push("2. If none: title = conventional-commit summary; body = what/why/how tested/linked issue(s).".to_string());
-    lines.push("3. Tags: related issue numbers, or leave empty if none. Publish the issue.".to_string());
+    lines.push(
+        "3. Tags: related issue numbers, or leave empty if none. Publish the issue.".to_string(),
+    );
     lines.push("".to_string());
     lines.push("Never mutate `.repoctl/` or `baseline.json` directly; use `--refresh`".to_string());
     lines.push("to rebuild the baseline. Never silently skip missing required tools.".to_string());
@@ -397,8 +412,8 @@ fn write_agents_skill_md(root: &Path, detected: &[Language]) -> Result<String> {
 }
 
 /// Generate `.github/ISSUE_TEMPLATE/config.yml`.
-fn write_issue_config_yml() -> Result<String> {
-    let path = Path::new(".github/ISSUE_TEMPLATE/config.yml");
+fn write_issue_config_yml(root: &Path) -> Result<String> {
+    let path = root.join(".github/ISSUE_TEMPLATE/config.yml");
     let content = "blank_issues_enabled: false\ncontact_links:\n  - name: GitHub Discussions\n    url: https://github.com/org/repo/discussions\n    about: Please ask and answer questions here.\n";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
@@ -406,8 +421,8 @@ fn write_issue_config_yml() -> Result<String> {
 }
 
 /// Generate `.github/ISSUE_TEMPLATE/bug_report.md`.
-fn write_issue_bug_report_md() -> Result<String> {
-    let path = Path::new(".github/ISSUE_TEMPLATE/bug_report.md");
+fn write_issue_bug_report_md(root: &Path) -> Result<String> {
+    let path = root.join(".github/ISSUE_TEMPLATE/bug_report.md");
     let content = "---\nname: Bug report\nabout: Create a report to help us improve\ntitle: '[BUG] '\nlabels: ['bug']\n---\n\n## What happened\n\n## What you expected to happen\n\n## How to reproduce\n\n## Environment\n- OS:\n- Repoctl version:\n";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
@@ -415,8 +430,8 @@ fn write_issue_bug_report_md() -> Result<String> {
 }
 
 /// Generate `.github/ISSUE_TEMPLATE/feature_request.md`.
-fn write_issue_feature_request_md() -> Result<String> {
-    let path = Path::new(".github/ISSUE_TEMPLATE/feature_request.md");
+fn write_issue_feature_request_md(root: &Path) -> Result<String> {
+    let path = root.join(".github/ISSUE_TEMPLATE/feature_request.md");
     let content = "---\nname: Feature request\nabout: Suggest an idea for this project\ntitle: '[FEATURE] '\nlabels: ['enhancement']\n---\n\n## Is your feature request related to a problem? Please describe.\n\n## Describe the solution you'd like\n\n## Describe alternatives you've considered\n";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
@@ -424,18 +439,20 @@ fn write_issue_feature_request_md() -> Result<String> {
 }
 
 /// Generate `.github/CODEOWNERS` using git config user.name.
-fn write_codeowners() -> Result<String> {
-    let path = Path::new(".github/CODEOWNERS");
-    let owner = git_config_user_name().unwrap_or_else(|_| "userNameofGithubAccount".to_string());
+fn write_codeowners(root: &Path) -> Result<String> {
+    let path = root.join(".github/CODEOWNERS");
+    let owner =
+        git_config_user_name(root).unwrap_or_else(|_| "userNameofGithubAccount".to_string());
     let content = format!("/.github/ @{}\n", owner);
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
     Ok(".github/CODEOWNERS".to_string())
 }
 
-/// Read git config user.name.
-fn git_config_user_name() -> Result<String> {
+/// Read git config user.name for `root`.
+fn git_config_user_name(root: &Path) -> Result<String> {
     let output = std::process::Command::new("git")
+        .current_dir(root)
         .args(["config", "user.name"])
         .output()
         .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?;
@@ -449,8 +466,8 @@ fn git_config_user_name() -> Result<String> {
 }
 
 /// Generate `PULL_REQUEST_TEMPLATE.md`.
-fn write_pull_request_template_md() -> Result<String> {
-    let path = Path::new("PULL_REQUEST_TEMPLATE.md");
+fn write_pull_request_template_md(root: &Path) -> Result<String> {
+    let path = root.join("PULL_REQUEST_TEMPLATE.md");
     let content = "<!-- We're not taking outside pull requests; please open an issue instead. -->\n\n## What and why\n\n<!-- What changed, and the problem it solves. -->\n\nCloses #\n\n## Verification\n\n<!-- Exact commands you ran and their result, e.g. `repoctl check apps/bgrep/` and `repoctl test apps/bgrep/`. -->\n\n```sh\n\n```\n\n## Checklist\n\n- [ ] Focused regression test added (for bug fixes).\n- [ ] `repoctl check`, focused `repoctl test` and `repoctl lint` pass on the code I touched.\n- [ ] No local paths, machine names, secrets or generated files (stores, build outputs, logs) in the diff.\n";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
@@ -458,8 +475,8 @@ fn write_pull_request_template_md() -> Result<String> {
 }
 
 /// Generate `.github/SECURITY.md`.
-fn write_security_md() -> Result<String> {
-    let path = Path::new(".github/SECURITY.md");
+fn write_security_md(root: &Path) -> Result<String> {
+    let path = root.join(".github/SECURITY.md");
     let content = "# Security Policy\n\n## Supported Versions\n\n| Version | Supported          |\n|---------|--------------------|\n| 0.1.x   | :white_check_mark: |\n\n## Reporting a Vulnerability\n\nPlease open an issue describing the vulnerability, or email the maintainer directly. Do not disclose publicly until the issue has been triaged.\n";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
@@ -467,19 +484,17 @@ fn write_security_md() -> Result<String> {
 }
 
 /// Generate `.github/workflows/ratchet-diff.yml`.
-fn write_ratchet_diff_yml() -> Result<String> {
-    let path = Path::new(".github/workflows/ratchet-diff.yml");
+fn write_ratchet_diff_yml(root: &Path) -> Result<String> {
+    let path = root.join(".github/workflows/ratchet-diff.yml");
     let content = r#"name: Ratchet diff
 
 on:
   push:
-    branches: [ main ]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ main, dev ]
     paths:
       - "**"
-  push:
-    branches: [dev]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "**"
   merge_group:
@@ -536,7 +551,7 @@ jobs:
         id: install-repoctl
         run: |
           cargo build --release --bin repoctl
-          echo "REPOCTL_BIN=$(pwd)/target/release/repoctl" >> "$GITHUB_OUTPUT"
+          echo "repoctl-bin=$(pwd)/target/release/repoctl" >> "$GITHUB_OUTPUT"
 
       - name: Run repoctl verify
         id: verify
@@ -574,7 +589,7 @@ jobs:
                 case "$PUSH_BEFORE" in
                   ""|0000000000000000000000000000000000000000)
                     echo "Initial branch creation has no previous commit; skipping ratchet-diff."
-                    printf '### Ratchet diff (%s)\n\nSkipped: initial branch creation (no previous commit).\n' "$RATCHET" >> "$GITHUB_STEP_SUMMARY"
+                    printf '### Ratchet diff\n\nSkipped: initial branch creation (no previous commit).\n' >> "$GITHUB_STEP_SUMMARY"
                     exit 0
                     ;;
                   *)
@@ -595,6 +610,7 @@ jobs:
 
           shadow="${INPUT_SHADOW:-true}"
           report="$RUNNER_TEMP/ratchet-diff.json"
+          rc=0
 
           "$BIN" verify --format json > "$report" 2>&1 || rc=$?
 
@@ -614,7 +630,7 @@ jobs:
           exit "$rc"
 
       - name: Upload ratchet-diff JSON report
-        if: always() && steps.run.outputs.has_report == 'true'
+        if: always() && steps.verify.outputs.has_report == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ratchet-diff
@@ -627,11 +643,29 @@ jobs:
     Ok(".github/workflows/ratchet-diff.yml".to_string())
 }
 
-
 /// Generate `.github/workflows/ci.yml`.
-fn write_ci_yml() -> Result<String> {
-    let path = Path::new(".github/workflows/ci.yml");
-    let content = "# Generated by repoctl init\\nname: CI\\n\\non:\\n  push:\\n    branches: [ main ]\\n  pull_request:\\n    branches: [ main ]\\n\\njobs:\\n  check:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - uses: actions/checkout@v4\\n      - name: Run repoctl check\\n        run: cargo run -- check\\n      - name: Run repoctl test\\n        run: cargo run -- test\\n";
+fn write_ci_yml(root: &Path) -> Result<String> {
+    let path = root.join(".github/workflows/ci.yml");
+    let content = "\
+# Generated by repoctl init
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run repoctl check
+        run: cargo run -- check
+      - name: Run repoctl test
+        run: cargo run -- test
+";
     std::fs::create_dir_all(path.parent().unwrap())?;
     std::fs::write(path, content)?;
     Ok(".github/workflows/ci.yml".to_string())
@@ -641,8 +675,7 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
     // Require a Git repository before initializing.
     if !root.join(".git").exists() && !root.join(".git").is_file() {
         return Err(crate::error::RepoctlError::Configuration(
-            "init requires a Git repository (.git not found in current directory). "
-                .to_string()
+            "init requires a Git repository (.git not found in current directory). ".to_string()
                 + "Run 'git init' first.",
         ));
     }
@@ -674,63 +707,34 @@ pub fn init(root: &Path, force: bool, format: OutputFormat, quiet: bool) -> Resu
     let detected: Vec<Language> = project.detected_languages();
 
     // Files to create, in order.
-    let files: Vec<(&str, Box<dyn Fn(&Path, &[Language]) -> Result<String>>)> = vec![
-        (
-            ".repoctl/config.yaml",
-            Box::new(|root, detected| write_config_yaml(root, detected)),
-        ),
-        (
-            ".repoctl/policies.yaml",
-            Box::new(|root, detected| write_policies_yaml(root, detected)),
-        ),
-        (
-            ".repoctl/baseline.json",
-            Box::new(|root, _| write_baseline_json(root)),
-        ),
-        (
-            "docs/invariants.md",
-            Box::new(|root, _detected| write_invariants_md(root)),
-        ),
-        (
-            "AGENTS.md",
-            Box::new(|root, detected| write_agents_md(root, detected)),
-        ),
-        (
-            ".agents/Skill.md",
-            Box::new(|root, detected| write_agents_skill_md(root, detected)),
-        ),
-        (
-            ".github/ISSUE_TEMPLATE/config.yml",
-            Box::new(|_root, _detected| write_issue_config_yml()),
-        ),
-        (
-            ".github/ISSUE_TEMPLATE/bug_report.md",
-            Box::new(|_root, _detected| write_issue_bug_report_md()),
-        ),
-        (
-            ".github/ISSUE_TEMPLATE/feature_request.md",
-            Box::new(|_root, _detected| write_issue_feature_request_md()),
-        ),
-        (
-            ".github/CODEOWNERS",
-            Box::new(|_root, _detected| write_codeowners()),
-        ),
-        (
-            "PULL_REQUEST_TEMPLATE.md",
-            Box::new(|_root, _detected| write_pull_request_template_md()),
-        ),
-        (
-            ".github/SECURITY.md",
-            Box::new(|_root, _detected| write_security_md()),
-        ),
-        (
-            ".github/workflows/ratchet-diff.yml",
-            Box::new(|_root, _detected| write_ratchet_diff_yml()),
-        ),
-        (
-            ".github/workflows/ci.yml",
-            Box::new(|_root, _detected| write_ci_yml()),
-        ),
+    type FileWriter = fn(&Path, &[Language]) -> Result<String>;
+    let files: Vec<(&str, FileWriter)> = vec![
+        (".repoctl/config.yaml", write_config_yaml),
+        (".repoctl/policies.yaml", write_policies_yaml),
+        (".repoctl/baseline.json", |root, _| {
+            write_baseline_json(root)
+        }),
+        ("docs/invariants.md", |root, _| write_invariants_md(root)),
+        ("AGENTS.md", write_agents_md),
+        (".agents/Skill.md", write_agents_skill_md),
+        (".github/ISSUE_TEMPLATE/config.yml", |root, _| {
+            write_issue_config_yml(root)
+        }),
+        (".github/ISSUE_TEMPLATE/bug_report.md", |root, _| {
+            write_issue_bug_report_md(root)
+        }),
+        (".github/ISSUE_TEMPLATE/feature_request.md", |root, _| {
+            write_issue_feature_request_md(root)
+        }),
+        (".github/CODEOWNERS", |root, _| write_codeowners(root)),
+        ("PULL_REQUEST_TEMPLATE.md", |root, _| {
+            write_pull_request_template_md(root)
+        }),
+        (".github/SECURITY.md", |root, _| write_security_md(root)),
+        (".github/workflows/ratchet-diff.yml", |root, _| {
+            write_ratchet_diff_yml(root)
+        }),
+        (".github/workflows/ci.yml", |root, _| write_ci_yml(root)),
     ];
 
     // Check for existing files before writing anything.

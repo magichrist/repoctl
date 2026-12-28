@@ -59,11 +59,7 @@ fn typecheck_cap(
     label_suffix: &str,
 ) -> Capability {
     let configured = select(config, LANG, "typechecker", "tsc");
-    let name = match configured.as_str() {
-        "tsc" => "tsc",
-        "tsgo" => "tsgo",
-        other => other,
-    };
+    let name = configured.as_str();
     let mut cap = make_cap(
         pkg,
         LANG,
@@ -141,11 +137,7 @@ pub(crate) fn source_tasks(
 
     // Type check with tsc --noEmit.
     let configured = select(config, LANG, "typechecker", "tsc");
-    let name = match configured.as_str() {
-        "tsc" => "tsc",
-        "tsgo" => "tsgo",
-        other => other,
-    };
+    let name = configured.as_str();
     let mut cap = make_cap(
         &Package {
             root: ".".to_string(),
@@ -163,7 +155,7 @@ pub(crate) fn source_tasks(
         LANG,
         "typecheck",
         TaskKind::Typecheck,
-        format!("TypeScript type check"),
+        "TypeScript type check".to_string(),
         tool(
             LANG,
             name,

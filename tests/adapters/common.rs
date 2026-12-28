@@ -108,12 +108,20 @@ pub fn is_alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
+/// Shell invocation used by cross-platform tests that only rely on exit status
+/// or environment expansion.
 #[cfg(unix)]
-pub fn shell() -> &'static str {
-    "/bin/sh"
+pub fn shell_args(script: &str) -> Vec<String> {
+    vec!["/bin/sh".to_string(), "-c".to_string(), script.to_string()]
 }
 
 #[cfg(not(unix))]
-pub fn shell() -> &'static str {
-    "cmd"
+pub fn shell_args(script: &str) -> Vec<String> {
+    vec!["cmd".to_string(), "/c".to_string(), script.to_string()]
+}
+
+pub fn shell_task(id: &str, script: &str) -> Task {
+    let argv = shell_args(script);
+    let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+    argv_task(id, &refs)
 }
