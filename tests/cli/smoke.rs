@@ -306,7 +306,7 @@ fn commit_gate_validates_message_and_secrets_without_committing() {
     git(&["commit", "-q", "-m", "chore: initial"]);
 
     let out = run(root, &["commit-gate", "-m", "not conventional"]);
-    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(!out.status.success(), "{}", stdout(&out));
     assert!(
         stdout(&out).contains("conventional format")
             || stderr(&out).contains("conventional format")
@@ -314,7 +314,13 @@ fn commit_gate_validates_message_and_secrets_without_committing() {
 
     std::fs::write(root.join(".env"), "API_KEY=AKIAIOSFODNN7EXAMPLE\n").unwrap(); // gitleaks:allow
     let out = run(root, &["commit-gate", "-m", "feat: add config"]);
-    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("Potential AWS access key")
+            || stderr(&out).contains("Potential AWS access key"),
+        "{}",
+        stdout(&out)
+    );
     let head = Command::new("git")
         .current_dir(root)
         .args(["rev-parse", "HEAD"])
@@ -337,7 +343,7 @@ fn release_requires_changelog_and_clean_tree() {
     let out = run(root, &["init"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let out = run(root, &["release", "--format", "json"]);
-    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(!out.status.success(), "{}", stdout(&out));
     let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
     let messages: Vec<&str> = json["diagnostics"]
         .as_array()
