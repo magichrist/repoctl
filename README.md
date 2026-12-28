@@ -45,19 +45,13 @@ Project configuration lives under `.repoctl/`:
 
 See `repoctl_plan/examples/` for a complete example and `repoctl_plan/plans/` for the full design.
 
-## Local pre-push gates
+## Local pre-push gate
 
-Run `scripts/local-ci.sh` before pushing; it mirrors the GitHub Actions quality gates
-(`cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
-`cargo test --all-targets`, `cargo test --doc`, build, and CLI smoke tests). To enforce
-it automatically on every push:
-
-```sh
-git config core.hooksPath .githooks
-```
-
-`Cargo.toml` also denies `unsafe` code and clippy `all`/`correctness`/`suspicious` so
-`cargo clippy` catches these locally even without extra flags.
+`repoctl commit-gate -m "type(scope): subject"` is the single local gate to run before
+pushing. It validates the commit message, secrets, invariants, architecture, and Kaizen
+ratchet, then runs the language-aware quality tasks (format, lint, typecheck, unit tests,
+doc tests, build) derived from the detected languages and configured tools. `Cargo.toml`
+also denies `unsafe` code and clippy `all`/`correctness`/`suspicious`.
 
 ## CI template
 

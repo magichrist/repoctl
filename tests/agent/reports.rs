@@ -263,7 +263,22 @@ fn render_error_all_formats() {
     assert!(human.contains("remediation: update the code"));
     assert_eq!(
         human,
-        repoctl::report::render_error(&diag, OutputFormat::Human, false).unwrap()
+        repoctl::report::render_error(&diag, OutputFormat::Human, true).unwrap()
+    );
+
+    let long = Diagnostic::config(
+        "configuration error: init requires a Git repository (.git not found).\nRun 'git init' first.",
+    )
+    .with_remediation("install git first");
+    let compact = repoctl::report::render_error(&long, OutputFormat::Human, false).unwrap();
+    assert!(!compact.contains("configuration error:"), "{compact}");
+    assert!(
+        compact.contains("init requires a Git repository"),
+        "{compact}"
+    );
+    assert!(
+        compact.contains("remediation: install git first"),
+        "{compact}"
     );
 
     let json_out = repoctl::report::render_error(&diag, OutputFormat::Json, true).unwrap();

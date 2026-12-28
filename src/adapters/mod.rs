@@ -95,6 +95,90 @@ fn source_based_tasks(
     }
 }
 
+/// Choose a secret scanner by preference: `gitleaks`, then `betterleaks`,
+/// otherwise advertise `gitleaks` as an optional install.
+pub fn select_secret_scanner(available: &[&str]) -> &'static str {
+    ["gitleaks", "betterleaks"]
+        .into_iter()
+        .find(|cmd| available.contains(cmd))
+        .unwrap_or("gitleaks")
+}
+
+/// Files currently tracked or staged in Git, so secret scanners never inspect
+/// build outputs or ignored/untracked artifacts.
+pub fn tracked_files(root: &std::path::Path) -> Vec<String> {
+    let Ok(output) = std::process::Command::new("git")
+        .current_dir(root)
+        .args(["ls-files", "-z"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.to_string())
+        .filter(|rel| {
+            let normalized = rel.replace('\\', "/");
+            !normalized
+                .split('/')
+                .any(|seg| matches!(seg, "target" | "node_modules" | ".git"))
+                && root.join(rel).is_file()
+        })
+        .collect()
+}
+
+pub fn secret_scanner(root: &std::path::Path) -> crate::model::Tool {
+    let available: Vec<&str> = ["gitleaks", "betterleaks"]
+        .into_iter()
+        .filter(|cmd| which::which(cmd).is_ok())
+        .collect();
+    let command = select_secret_scanner(&available).to_string();
+    let label = if command == "betterleaks" {
+        "Betterleaks"
+    } else {
+        "Gitleaks"
+    };
+    let args = if command == "betterleaks" {
+        let mut args = vec![
+            "fs".to_string(),
+            "--no-color".to_string(),
+            "--log-level=error".to_string(),
+            "--confidence=medium".to_string(),
+            "--allow-signature=gitleaks:allow".to_string(),
+            "--allow-signature=repoctl:allow".to_string(),
+            "--allow-signature=betterleaks:allow".to_string(),
+        ];
+        let files = tracked_files(root);
+        if files.is_empty() {
+            args.push(".".to_string());
+        } else {
+            args.extend(files);
+        }
+        args
+    } else {
+        vec![
+            "detect".to_string(),
+            "--no-banner".to_string(),
+            "--redact".to_string(),
+        ]
+    };
+    crate::model::Tool {
+        name: command.clone(),
+        command,
+        args,
+        version_args: None,
+        requirement: crate::model::Requirement::Optional,
+        language: None,
+        purpose: format!("Scan repository for leaked secrets with {label}"),
+        install_hint: "Install gitleaks (https://github.com/gitleaks/gitleaks) or betterleaks."
+            .to_string(),
+    }
+}
+
 /// Resolve tool availability and version information without executing project
 /// scripts (only `--version` probes).
 pub fn tool_statuses(project: &Project, config: &Config) -> Vec<ToolStatus> {

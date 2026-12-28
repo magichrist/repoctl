@@ -55,7 +55,7 @@ pub fn collect(
         }
         if policies.git.reject_secrets || policies.security.secret_scan {
             if let Some(content) = read_text(abs) {
-                findings.extend(git::scan_content(rel, &content, policies));
+                findings.extend(git::scan_content_file(rel, &content, policies));
             }
         }
     }

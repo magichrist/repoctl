@@ -20,8 +20,10 @@ use crate::config::schema::{
 use crate::error::{Diagnostic, RepoctlError, Result};
 use crate::model::{Baseline, Language, ScopedException};
 
-pub const CONFIG_FILE: &str = ".repoctl/config.yaml";
-pub const POLICIES_FILE: &str = ".repoctl/policies.yaml";
+pub const CONFIG_FILE: &str = "docs/config.yaml";
+pub const POLICIES_FILE: &str = "docs/policies.yaml";
+pub const LEGACY_CONFIG_FILE: &str = ".repoctl/config.yaml";
+pub const LEGACY_POLICIES_FILE: &str = ".repoctl/policies.yaml";
 pub const WORKFLOW_FILE: &str = ".repoctl/workflows/default.yaml";
 pub const BASELINE_FILE: &str = ".repoctl/baseline.json";
 
@@ -94,24 +96,43 @@ const KAIZEN_KEYS: &[&str] = &[
 
 const EXCEPTION_KEYS: &[&str] = &["rule_id", "path", "reason", "owner", "expires"];
 
+/// Prefer the committed `docs/` location; fall back to legacy `.repoctl/` files.
+fn select_file(root: &Path, canonical: &'static str, legacy: &'static str) -> &'static str {
+    if root.join(canonical).is_file() || !root.join(legacy).is_file() {
+        canonical
+    } else {
+        legacy
+    }
+}
+
+fn config_file(root: &Path) -> &'static str {
+    select_file(root, CONFIG_FILE, LEGACY_CONFIG_FILE)
+}
+
+fn policies_file(root: &Path) -> &'static str {
+    select_file(root, POLICIES_FILE, LEGACY_POLICIES_FILE)
+}
+
 pub fn load_config(root: &Path) -> Result<Config> {
-    let Some(value) = read_yaml(root, CONFIG_FILE)? else {
+    let file = config_file(root);
+    let Some(value) = read_yaml(root, file)? else {
         return Ok(Config::default());
     };
-    let version = yaml_version(&value, CONFIG_FILE)?;
+    let version = yaml_version(&value, file)?;
     let (version, migrated) = migrate_yaml_map(version, &value)?;
-    check_version(version, CONFIG_VERSION, CONFIG_FILE)?;
-    config_from_value(&migrated, CONFIG_FILE)
+    check_version(version, CONFIG_VERSION, file)?;
+    config_from_value(&migrated, file)
 }
 
 pub fn load_policies(root: &Path) -> Result<Policies> {
-    let Some(value) = read_yaml(root, POLICIES_FILE)? else {
+    let file = policies_file(root);
+    let Some(value) = read_yaml(root, file)? else {
         return Ok(Policies::default());
     };
-    let version = yaml_version(&value, POLICIES_FILE)?;
+    let version = yaml_version(&value, file)?;
     let (version, migrated) = migrate_yaml_map(version, &value)?;
-    check_version(version, POLICIES_VERSION, POLICIES_FILE)?;
-    policies_from_value(&migrated, POLICIES_FILE)
+    check_version(version, POLICIES_VERSION, file)?;
+    policies_from_value(&migrated, file)
 }
 
 pub fn load_workflow(root: &Path) -> Result<Option<WorkflowFile>> {
@@ -148,10 +169,15 @@ pub fn load_baseline(root: &Path) -> Result<Baseline> {
 /// - invalid scoped exception
 pub fn validate_config(root: &Path) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    validate_yaml_file(root, CONFIG_FILE, &mut diagnostics, validate_config_value);
     validate_yaml_file(
         root,
-        POLICIES_FILE,
+        config_file(root),
+        &mut diagnostics,
+        validate_config_value,
+    );
+    validate_yaml_file(
+        root,
+        policies_file(root),
         &mut diagnostics,
         validate_policies_value,
     );
@@ -170,6 +196,11 @@ pub fn validate_config(root: &Path) -> Vec<Diagnostic> {
 pub fn config_paths(root: &Path) -> Vec<String> {
     let mut paths = Vec::new();
     collect_config_paths(root, root.join(".repoctl"), &mut paths);
+    for file in [CONFIG_FILE, POLICIES_FILE] {
+        if root.join(file).is_file() {
+            paths.push(file.to_string());
+        }
+    }
     paths.sort();
     paths.dedup();
     paths
@@ -518,9 +549,9 @@ fn complexity_from(value: Option<&Value>, rel: &str) -> Result<ComplexityPolicy>
     let empty = Mapping::new();
     let map = value.and_then(Value::as_mapping).unwrap_or(&empty);
     Ok(ComplexityPolicy {
-        max_cyclomatic: usize_from(map_get(map, "max_cyclomatic"), rel)?.unwrap_or(10),
+        max_cyclomatic: usize_from(map_get(map, "max_cyclomatic"), rel)?.unwrap_or(20),
         max_function_lines: usize_from(map_get(map, "max_function_lines"), rel)?.unwrap_or(80),
-        max_file_lines: usize_from(map_get(map, "max_file_lines"), rel)?.unwrap_or(800),
+        max_file_lines: usize_from(map_get(map, "max_file_lines"), rel)?.unwrap_or(1500),
         exclusions: str_list_from(map_get(map, "exclusions")).unwrap_or_default(),
     })
 }

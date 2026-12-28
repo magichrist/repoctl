@@ -109,8 +109,8 @@ pub fn build(
         config.agents.instruction_file.clone()
     };
     let agent_rules = vec![
-        format!("Read {instruction_file} and relevant .repoctl policies before changing code."),
-        "Do not modify .repoctl/policies.yaml or .repoctl/baseline.json without human review."
+        format!("Read {instruction_file} and relevant docs/ policies before changing code."),
+        "Do not modify docs/policies.yaml, docs/config.yaml, or .repoctl/baseline.json without human review."
             .to_string(),
         "Never weaken policies or edit the baseline to bypass failing checks.".to_string(),
         "Report skipped checks as skipped with reasons; never claim they passed.".to_string(),
@@ -414,6 +414,7 @@ fn recommended_checks(config: &Config, languages: &[String], changed: &[String])
 fn is_high_impact_path(path: &str) -> bool {
     let p = path.trim_start_matches("./").replace('\\', "/");
     p.starts_with(".repoctl/")
+        || matches!(p.as_str(), "docs/config.yaml" | "docs/policies.yaml")
         || matches!(
             p.as_str(),
             "Cargo.toml"

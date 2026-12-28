@@ -29,20 +29,13 @@ pub fn render_run(
         }
         OutputFormat::Human => {
             let mut out = String::new();
-            let status = match report.status {
-                RunStatus::Passed => "passed",
-                RunStatus::Failed => "failed",
-                RunStatus::Partial => "partial",
-                RunStatus::Cancelled => "cancelled",
-            };
-            out.push_str(&format!("repoctl {}: {status}\n", report.command));
             for task in &report.tasks {
                 let marker = match task.status {
                     TaskStatus::Passed => "[PASS]",
                     TaskStatus::Failed | TaskStatus::Cancelled => "[FAIL]",
                     TaskStatus::Skipped => "[SKIP]",
                 };
-                out.push_str(&format!("{marker} {}\n", task.label));
+                out.push_str(&format!("{marker} {}\n", compact_label(&task.label)));
                 if verbose {
                     if let Some(command) = &task.command {
                         out.push_str(&format!("  command: {}\n", command.join(" ")));
@@ -58,19 +51,46 @@ pub fn render_run(
                     }
                 }
             }
-            out.push_str(&format!(
-                "Summary: passed: {}, failed: {}, skipped: {}, cancelled: {}\n",
-                report.summary.passed,
-                report.summary.failed,
-                report.summary.skipped,
-                report.summary.cancelled
-            ));
-            for diag in &report.diagnostics {
-                format_diagnostic_line(&mut out, diag, verbose, no_color);
-            }
+            out.push_str(&render_run_summary(report, verbose, no_color));
             Ok(out)
         }
     }
+}
+
+/// Render the status line, summary, and diagnostics without repeating task
+/// lines that were already streamed as each task finished.
+pub fn render_run_compact(
+    report: &RunReport,
+    format: OutputFormat,
+    verbose: bool,
+    no_color: bool,
+) -> Result<String> {
+    match format {
+        OutputFormat::Json => to_pretty_json(report),
+        OutputFormat::Sarif => render_run(report, format, verbose, no_color),
+        OutputFormat::Human => Ok(render_run_summary(report, verbose, no_color)),
+    }
+}
+
+fn render_run_summary(report: &RunReport, verbose: bool, no_color: bool) -> String {
+    let status = match report.status {
+        RunStatus::Passed => "passed",
+        RunStatus::Failed => "failed",
+        RunStatus::Partial => "partial",
+        RunStatus::Cancelled => "cancelled",
+    };
+    let mut out = format!("repoctl {}: {status}\n", report.command);
+    out.push_str(&format!(
+        "Summary: passed: {}, failed: {}, skipped: {}, cancelled: {}\n",
+        report.summary.passed,
+        report.summary.failed,
+        report.summary.skipped,
+        report.summary.cancelled
+    ));
+    for diag in &report.diagnostics {
+        format_diagnostic_line(&mut out, diag, verbose, no_color);
+    }
+    out
 }
 
 /// Render the Kaizen ratchet report.
@@ -219,11 +239,17 @@ pub fn render_doctor(statuses: &[ToolStatus], format: OutputFormat) -> Result<St
                 let detail = if status.available {
                     status
                         .version
-                        .clone()
+                        .as_deref()
+                        .and_then(|v| v.lines().next())
+                        .map(|v| v.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+                        .filter(|v| !v.is_empty())
                         .unwrap_or_else(|| "available".to_string())
                 } else {
                     match &status.install_hint {
-                        Some(hint) if !hint.is_empty() => format!("missing; install: {hint}"),
+                        Some(hint) if !hint.is_empty() => {
+                            let short = hint.split(['.', '(']).next().unwrap_or(hint).trim();
+                            format!("missing; {short}")
+                        }
                         _ => "missing".to_string(),
                     }
                 };
@@ -362,11 +388,74 @@ fn location_suffix(path: &str, line: Option<u32>) -> String {
     }
 }
 
+/// Keep diagnostic lines short and single-line: drop class-prefix echoes and
+/// collapse long tool stderr tails; full details remain available with `-v`.
+fn concise_message(message: &str) -> String {
+    let trimmed = message.trim();
+    let body = [
+        "configuration error: ",
+        "policy violation: ",
+        "tool execution failed: ",
+        "required tool missing: ",
+        "unsupported project: ",
+        "internal error: ",
+    ]
+    .into_iter()
+    .find_map(|prefix| trimmed.strip_prefix(prefix))
+    .unwrap_or(trimmed);
+    let first_line = body.lines().next().unwrap_or("").trim();
+    let compact = compact_phrase(first_line);
+    const MAX_CHARS: usize = 120;
+    if compact.chars().count() > MAX_CHARS {
+        format!("{}…", compact.chars().take(MAX_CHARS).collect::<String>())
+    } else {
+        compact
+    }
+}
+
+fn compact_phrase(line: &str) -> String {
+    // Collapse verbose tool/skip boilerplate while keeping the useful fact.
+    let line = match line.strip_prefix("Skipped task '") {
+        Some(rest) => rest
+            .split_once("': ")
+            .map(|(_, reason)| reason)
+            .unwrap_or(line),
+        None => line,
+    };
+    let line = line.replace(" was not found in PATH", " missing");
+    if let Some(rest) = line.strip_prefix("Required tool '") {
+        let tool = rest.split_once(" (").map(|(t, _)| t).unwrap_or(rest);
+        return format!("Missing required tool '{}'", tool.trim_end_matches('\''));
+    }
+    if let Some(rest) = line.strip_prefix("Optional tool '") {
+        let tool = rest.split_once(" (").map(|(t, _)| t).unwrap_or(rest);
+        return format!("Optional tool '{}' missing", tool.trim_end_matches('\''));
+    }
+    if let Some(rest) = line.strip_prefix("Tool '") {
+        if let Some((tool, tail)) = rest.split_once("' failed with exit code ") {
+            let code = tail
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("?");
+            return format!("Tool '{tool}' failed (exit {code})");
+        }
+    }
+    line.to_string()
+}
+
+/// Shorten task labels for terminal output by dropping package/path suffixes;
+/// full labels remain in JSON/SARIF.
+pub fn compact_label(label: &str) -> &str {
+    label.split(" (").next().unwrap_or(label).trim()
+}
+
 fn format_diagnostic_line(out: &mut String, diag: &Diagnostic, verbose: bool, no_color: bool) {
     let marker = if diag.skipped { "[SKIP]" } else { "[FAIL]" };
     out.push_str(&format!(
         "{marker} ({}/{}): {}",
-        diag.severity, diag.class, diag.message
+        diag.severity,
+        diag.class,
+        concise_message(&diag.message)
     ));
     if let Some(path) = &diag.path {
         out.push_str(&location_suffix(path, diag.line));
@@ -376,9 +465,9 @@ fn format_diagnostic_line(out: &mut String, diag: &Diagnostic, verbose: bool, no
         if let Some(rationale) = &diag.rationale {
             out.push_str(&format!("  rationale: {rationale}\n"));
         }
-    }
-    if let Some(remediation) = &diag.remediation {
-        out.push_str(&format!("  remediation: {remediation}\n"));
+        if let Some(remediation) = &diag.remediation {
+            out.push_str(&format!("  remediation: {remediation}\n"));
+        }
     }
     let _ = no_color;
 }

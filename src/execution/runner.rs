@@ -35,6 +35,17 @@ struct VersionCache {
 /// working directory that escapes the project root. All spawned children are
 /// waited for before returning.
 pub fn run_tasks(root: &Path, tasks: &[Task], max_parallel: usize) -> Result<Vec<TaskResult>> {
+    run_tasks_with_progress(root, tasks, max_parallel, |_| {})
+}
+
+/// Like `run_tasks`, but calls `on_result` as each task finishes so callers can
+/// stream progress instead of appearing to hang during long tool runs.
+pub fn run_tasks_with_progress(
+    root: &Path,
+    tasks: &[Task],
+    max_parallel: usize,
+    mut on_result: impl FnMut(&TaskResult),
+) -> Result<Vec<TaskResult>> {
     if tasks.is_empty() {
         return Ok(Vec::new());
     }
@@ -79,7 +90,8 @@ pub fn run_tasks(root: &Path, tasks: &[Task], max_parallel: usize) -> Result<Vec
 
     let mut slots: Vec<Option<TaskResult>> = vec![None; work.len()];
     for (idx, result) in rx {
-        slots[idx] = Some(result);
+        slots[idx] = Some(result.clone());
+        on_result(&result);
     }
     for handle in handles {
         let _ = handle.join();

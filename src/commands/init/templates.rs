@@ -65,16 +65,37 @@ fn language_tools(language: Language) -> ToolSelection {
 }
 
 fn build_config(detected: &[Language]) -> Config {
-    let supported: Vec<Language> = Language::ALL
-        .iter()
-        .copied()
-        .filter(|lang| detected.contains(lang))
-        .collect();
+    // An empty or freshly-created repository has no language evidence yet.
+    // Enable auto-detection with all supported languages and tools so the first
+    // files added by any contributor are discovered without editing config.
+    let (languages, supported, tools) = if detected.is_empty() {
+        (
+            LanguagesSetting::Auto("auto".to_string()),
+            Language::ALL.to_vec(),
+            crate::config::schema::ToolsConfig::default(),
+        )
+    } else {
+        let supported: Vec<Language> = Language::ALL
+            .iter()
+            .copied()
+            .filter(|lang| detected.contains(lang))
+            .collect();
+        (
+            LanguagesSetting::Explicit(supported.clone()),
+            supported,
+            crate::config::schema::ToolsConfig {
+                python: ToolSelection::default(),
+                javascript: ToolSelection::default(),
+                typescript: ToolSelection::default(),
+                rust: ToolSelection::default(),
+            },
+        )
+    };
     Config {
         version: 1,
         project: ProjectConfig {
             name: None,
-            languages: LanguagesSetting::Explicit(supported.clone()),
+            languages,
         },
         detection: DetectionConfig {
             enabled: true,
@@ -87,12 +108,7 @@ fn build_config(detected: &[Language]) -> Config {
             tests: AutoOrPaths::default(),
             exclude: default_excludes(),
         },
-        tools: crate::config::schema::ToolsConfig {
-            python: ToolSelection::default(),
-            javascript: ToolSelection::default(),
-            typescript: ToolSelection::default(),
-            rust: ToolSelection::default(),
-        },
+        tools,
         agents: Default::default(),
         workflow: Default::default(),
         exceptions: Vec::new(),
@@ -104,28 +120,30 @@ pub(crate) fn write_config_yaml(ctx: &InitContext<'_>) -> Result<String> {
     if !ctx.project.name.trim().is_empty() && ctx.project.name != "unknown" {
         config.project.name = Some(ctx.project.name.clone());
     }
-    for lang in ctx.detected {
-        let tools = language_tools(*lang);
-        match lang {
-            Language::Python => config.tools.python = tools,
-            Language::JavaScript => config.tools.javascript = tools,
-            Language::TypeScript => config.tools.typescript = tools,
-            Language::Rust => config.tools.rust = tools,
+    if !ctx.detected.is_empty() {
+        for lang in ctx.detected {
+            let tools = language_tools(*lang);
+            match lang {
+                Language::Python => config.tools.python = tools,
+                Language::JavaScript => config.tools.javascript = tools,
+                Language::TypeScript => config.tools.typescript = tools,
+                Language::Rust => config.tools.rust = tools,
+            }
         }
     }
     let yaml = serde_yaml::to_string(&config).map_err(|e| RepoctlError::Internal(e.to_string()))?;
-    write_file(ctx.root, ".repoctl/config.yaml", &yaml)
+    write_file(ctx.root, "docs/config.yaml", &yaml)
 }
 
-pub(crate) fn write_policies_yaml(ctx: &InitContext<'_>) -> Result<String> {
+pub(crate) fn write_policies_yaml(_ctx: &InitContext<'_>) -> Result<String> {
     let mut policies = Policies::default();
-    if ctx.detected.len() > 1 {
-        policies.architecture.enforce_boundaries = true;
-        policies.architecture.reject_circular_dependencies = true;
-    }
+    // docs/ownership.yaml is always generated, so ownership enforcement is
+    // active for every project, single- or multi-language.
+    policies.architecture.enforce_boundaries = true;
+    policies.architecture.reject_circular_dependencies = true;
     let yaml =
         serde_yaml::to_string(&policies).map_err(|e| RepoctlError::Internal(e.to_string()))?;
-    write_file(ctx.root, ".repoctl/policies.yaml", &yaml)
+    write_file(_ctx.root, "docs/policies.yaml", &yaml)
 }
 
 pub(crate) fn write_baseline_json(root: &Path, findings: Option<&[Finding]>) -> Result<String> {
@@ -167,14 +185,18 @@ pub(crate) fn write_invariants_md(ctx: &InitContext<'_>) -> Result<String> {
         String::new(),
         "Executable bullets are enforced by `repoctl` during `check`, `verify`, and".to_string(),
         "`commit-gate`. Ownership lives in `docs/ownership.yaml`; tool selection and".to_string(),
-        "thresholds live in `.repoctl/config.yaml` and `.repoctl/policies.yaml`.".to_string(),
+        "thresholds live in `docs/config.yaml` and `docs/policies.yaml`.".to_string(),
         String::new(),
         "## Executable invariants".to_string(),
         String::new(),
     ];
 
-    let mut patterns: Vec<&'static str> = ctx
-        .detected
+    let detected: Vec<Language> = if ctx.detected.is_empty() {
+        Language::ALL.to_vec()
+    } else {
+        ctx.detected.to_vec()
+    };
+    let mut patterns: Vec<&'static str> = detected
         .iter()
         .flat_map(|lang| match *lang {
             Language::Rust => &["Command::new(\"sh\")", "Command::new(\"bash\")"][..],
@@ -213,7 +235,7 @@ pub(crate) fn write_invariants_md(ctx: &InitContext<'_>) -> Result<String> {
         "## PR review checklist".to_string(),
         String::new(),
         "Judge design first. Mechanical formatting, lint, and complexity checks are".to_string(),
-        "enforced by the configured tools and limits in `.repoctl/policies.yaml`.".to_string(),
+        "enforced by the configured tools and limits in `docs/policies.yaml`.".to_string(),
         String::new(),
         "1. Keep changes inside the declared ownership roots in `docs/ownership.yaml`.".to_string(),
         "2. Add or update tests for behavior changes.".to_string(),
@@ -238,7 +260,7 @@ fn issue_workflow_lines() -> &'static [&'static str] {
 
 fn baseline_note_lines() -> &'static [&'static str] {
     &[
-        "Never mutate `.repoctl/` or `baseline.json` directly; use `repoctl kaizen --refresh`",
+        "Never mutate `docs/policies.yaml`, `docs/config.yaml`, or `.repoctl/baseline.json` directly; use `repoctl kaizen --refresh`",
         "to rebuild the baseline. Never silently skip missing required tools.",
         "",
     ]
@@ -374,7 +396,7 @@ pub(crate) fn write_pull_request_template_md(ctx: &InitContext<'_>) -> Result<St
         "## What and why\n\n<!-- What changed in {}, and the problem it solves. -->\n\nCloses #\n\n## Verification\n\n<!-- Exact commands you ran and their result. -->\n\n```sh\nrepoctl check\nrepoctl test --all\nrepoctl verify\n```\n\n## Checklist\n\n- [ ] Focused regression test added (for bug fixes).\n- [ ] `repoctl check`, `repoctl test`, and `repoctl commit-gate` pass on the code I touched.\n- [ ] No local paths, machine names, secrets or generated files in the diff.\n",
         ctx.name
     );
-    write_file(ctx.root, "PULL_REQUEST_TEMPLATE.md", &content)
+    write_file(ctx.root, ".github/PULL_REQUEST_TEMPLATE.md", &content)
 }
 
 pub(crate) fn write_security_md(ctx: &InitContext<'_>) -> Result<String> {
@@ -406,17 +428,58 @@ pub(crate) fn write_security_md(ctx: &InitContext<'_>) -> Result<String> {
     write_file(ctx.root, ".github/SECURITY.md", &content)
 }
 
-pub(crate) fn write_gitignore(root: &Path) -> Result<String> {
-    let mut patterns: Vec<String> = default_excludes()
-        .into_iter()
-        .filter(|p| p != ".git")
-        .chain(default_prohibited_files())
-        .chain([".DS_Store".to_string(), "*.log".to_string()])
-        .collect();
+pub(crate) fn write_gitignore(ctx: &InitContext<'_>) -> Result<String> {
+    let mut patterns: Vec<String> = vec![".repoctl/".to_string()];
+    patterns.extend(default_excludes().into_iter().filter(|p| p != ".git"));
+    patterns.extend(default_prohibited_files());
+    patterns.extend([
+        ".DS_Store".to_string(),
+        "*.log".to_string(),
+        "!/.env.example".to_string(),
+        "!/.env.sample".to_string(),
+        "!/.env.template".to_string(),
+    ]);
+    for lang in ctx.detected {
+        match lang {
+            Language::Python => patterns.extend(
+                ["*.py[cod]", "*.egg-info/", ".coverage", "htmlcov/"]
+                    .into_iter()
+                    .map(str::to_string),
+            ),
+            Language::Rust => patterns.extend(["**/*.rs.bk"].into_iter().map(str::to_string)),
+            Language::JavaScript | Language::TypeScript => {
+                patterns.extend(["*.tsbuildinfo"].into_iter().map(str::to_string))
+            }
+        }
+    }
     patterns.sort();
     patterns.dedup();
-    let content = format!("{}\n", patterns.join("\n"));
-    write_file(root, ".gitignore", &content)
+
+    let path = ctx.root.join(".gitignore");
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let present: Vec<&str> = existing
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let missing: Vec<&str> = patterns
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !present.contains(p) && !present.contains(&p.trim_end_matches('/')))
+        .collect();
+    if !missing.is_empty() {
+        let mut content = existing;
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        if !content.is_empty() && !content.ends_with("\n\n") {
+            content.push('\n');
+        }
+        content.push_str(&missing.join("\n"));
+        content.push('\n');
+        std::fs::write(&path, content)?;
+    }
+    Ok(".gitignore".to_string())
 }
 
 pub(crate) fn write_changelog_md(ctx: &InitContext<'_>) -> Result<String> {

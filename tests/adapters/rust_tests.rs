@@ -5,6 +5,17 @@ use repoctl::model::{Language, Requirement, TaskKind};
 use crate::common::{find_task, find_tool, fixture, package, project};
 
 #[test]
+fn secret_scanner_prefers_gitleaks_and_falls_back_to_betterleaks() {
+    use repoctl::adapters::select_secret_scanner;
+    assert_eq!(select_secret_scanner(&[]), "gitleaks");
+    assert_eq!(select_secret_scanner(&["betterleaks"]), "betterleaks");
+    assert_eq!(
+        select_secret_scanner(&["gitleaks", "betterleaks"]),
+        "gitleaks"
+    );
+}
+
+#[test]
 fn rust_default_commands_are_non_mutating_and_complete() {
     let root = fixture("rust");
     let project = project(root, &[Language::Rust], vec![package(".", Language::Rust)]);
@@ -79,10 +90,19 @@ fn rust_default_commands_are_non_mutating_and_complete() {
     // Cross-language optional security scanners.
     let secret = find_task(&tasks, "security:.:secret-scan");
     assert_eq!(secret.kind, TaskKind::SecretScan);
-    assert_eq!(
-        secret.command.as_deref().unwrap(),
-        &["gitleaks", "detect", "--no-banner", "--redact"]
-    );
+    let available: Vec<&str> = ["gitleaks", "betterleaks"]
+        .into_iter()
+        .filter(|cmd| which::which(cmd).is_ok())
+        .collect();
+    let expected = repoctl::adapters::select_secret_scanner(&available);
+    let argv = secret.command.as_deref().unwrap();
+    assert_eq!(argv[0], expected);
+    if expected == "betterleaks" {
+        assert_eq!(argv[1], "fs");
+        assert!(argv.iter().any(|a| a.starts_with("--allow-signature=")));
+    } else {
+        assert_eq!(argv, &["gitleaks", "detect", "--no-banner", "--redact"]);
+    }
     assert_eq!(secret.requirement, Requirement::Optional);
     assert_eq!(secret.language, None);
     let static_analysis = find_task(&tasks, "security:.:static-analysis");
@@ -95,10 +115,47 @@ fn rust_default_commands_are_non_mutating_and_complete() {
 
     assert_eq!(find_tool(&tools, "cargo-fmt").command, "cargo");
     assert_eq!(
-        find_tool(&tools, "gitleaks").requirement,
+        find_tool(&tools, expected).requirement,
         Requirement::Optional
     );
     assert_eq!(rust::tasks(&project, &config), tasks);
+}
+
+#[test]
+fn secret_scan_targets_only_tracked_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("target/debug")).unwrap();
+    std::fs::write(root.join("src/app.py"), "def f():\n    pass\n").unwrap();
+    std::fs::write(
+        root.join("target/debug/artifact.js"),
+        "const token = \"ghp_12345678901234567890123456789012345678\"; // gitleaks:allow\n",
+    )
+    .unwrap();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "src/app.py"]);
+
+    let tracked = repoctl::adapters::tracked_files(root);
+    assert_eq!(tracked, vec!["src/app.py"]);
+    assert!(!tracked.iter().any(|p| p.starts_with("target/")));
+
+    if which::which("betterleaks").is_ok() && which::which("gitleaks").is_err() {
+        let scanner = repoctl::adapters::secret_scanner(root);
+        assert!(scanner.args.contains(&"src/app.py".to_string()));
+        assert!(!scanner
+            .args
+            .iter()
+            .any(|a| a.starts_with("target/") || a == "."));
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@ pub fn release(
     let mut results = Vec::new();
 
     if !skip_verify {
-        let verify_report = build_verify_report(ctx)?;
+        let verify_report = build_verify_report(ctx, false, false)?;
         if verify_report.status == RunStatus::Failed {
             diagnostics.extend(verify_report.diagnostics.clone());
             results.extend(verify_report.tasks.clone());

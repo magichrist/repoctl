@@ -90,7 +90,7 @@ fn scan_content_detects_aws_key() {
     let policies = default_policies();
     let findings = scan_content(
         "src/config.rs",
-        "let key = \"AKIAIOSFODNN7EXAMPLE\";",
+        "let key = \"AKIAIOSFODNN7EXAMPLE\"; // gitleaks:allow",
         &policies,
     );
     assert!(
@@ -112,11 +112,25 @@ fn scan_content_detects_aws_key() {
 }
 
 #[test]
+fn scan_content_file_honors_inline_allow_markers() {
+    use repoctl::policy::git::scan_content_file;
+    let policies = default_policies();
+    let with_marker = "let key = \"AKIAIOSFODNN7EXAMPLE\"; // gitleaks:allow\n";
+    assert!(scan_content_file("tests/fixture.rs", with_marker, &policies).is_empty());
+    let synthetic_key = format!("let key = \"{}OSFODNN7EXAMPLE\";\n", "AKIAI");
+    assert!(
+        scan_content_file("src/config.rs", &synthetic_key, &policies)
+            .iter()
+            .any(|f| f.message.contains("AWS access key"))
+    );
+}
+
+#[test]
 fn scan_content_detects_github_token() {
     let policies = default_policies();
     let findings = scan_content(
         "src/auth.rs",
-        "let token = \"ghp_12345678901234567890123456789012345678\";",
+        "let token = \"ghp_12345678901234567890123456789012345678\"; // gitleaks:allow",
         &policies,
     );
     assert!(
@@ -130,7 +144,7 @@ fn scan_content_detects_private_key() {
     let policies = default_policies();
     let findings = scan_content(
         "src/key.pem",
-        "-----BEGIN RSA PRIVATE KEY-----\n",
+        "-----BEGIN RSA PRIVATE KEY----- // gitleaks:allow\n",
         &policies,
     );
     assert!(
@@ -144,7 +158,7 @@ fn scan_content_detects_slack_token() {
     let policies = default_policies();
     let findings = scan_content(
         "src/bot.rs",
-        "let token = \"xoxb-1234567890-1234567890-abcdef\";",
+        "let token = \"xoxb-1234567890-1234567890-abcdef\"; // gitleaks:allow",
         &policies,
     );
     assert!(
@@ -188,7 +202,7 @@ fn scan_content_disabled_when_reject_secrets_false() {
     policies.security.secret_scan = false;
     let findings = scan_content(
         "src/config.rs",
-        "let key = \"AKIAIOSFODNN7EXAMPLE\";",
+        "let key = \"AKIAIOSFODNN7EXAMPLE\"; // gitleaks:allow",
         &policies,
     );
     assert!(

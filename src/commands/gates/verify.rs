@@ -1,7 +1,9 @@
 //! `repoctl verify` — authoritative full verification gate.
 
-use crate::commands::gates::shared::{category_task, remaining_kaizen_task, run_task_list};
-use crate::commands::{finish_run, show_run, synthetic_result, Context};
+use crate::commands::gates::shared::{
+    category_task, remaining_kaizen_task, run_task_list, run_task_list_streaming,
+};
+use crate::commands::{emit, finish_run, show_run, show_run_compact, synthetic_result, Context};
 use crate::config::load;
 use crate::error::{Diagnostic, ErrorClass, Result, Severity};
 use crate::execution::task as task_util;
@@ -15,11 +17,16 @@ pub fn verify(
     quiet: bool,
     no_color: bool,
 ) -> Result<i32> {
-    let report = build_verify_report(ctx)?;
-    show_run(&report, format, verbose, quiet, no_color)
+    let stream = format == OutputFormat::Human;
+    let report = build_verify_report(ctx, stream, quiet)?;
+    if stream {
+        show_run_compact(&report, format, verbose, quiet, no_color)
+    } else {
+        show_run(&report, format, verbose, quiet, no_color)
+    }
 }
 
-pub(crate) fn build_verify_report(ctx: &Context) -> Result<RunReport> {
+pub(crate) fn build_verify_report(ctx: &Context, stream: bool, quiet: bool) -> Result<RunReport> {
     let config_diags = load::validate_config(&ctx.root);
     let config_ok = !config_diags
         .iter()
@@ -28,7 +35,7 @@ pub(crate) fn build_verify_report(ctx: &Context) -> Result<RunReport> {
     let all_tasks = crate::adapters::tasks(&ctx.project, &ctx.config);
     let tool_diags = task_util::required_tool_failures(&statuses, &all_tasks);
 
-    let mut results = run_task_list(ctx, "verify", all_tasks)?;
+    let mut results = run_adapter_tasks(ctx, all_tasks, stream, quiet)?;
     results.push(synthetic_result(
         "config-validation",
         "config and toolchain validation",
@@ -48,6 +55,31 @@ pub(crate) fn build_verify_report(ctx: &Context) -> Result<RunReport> {
     let mut extra: Vec<Diagnostic> = config_diags;
     extra.extend(tool_diags);
     Ok(finish_run("verify", ctx, results, extra))
+}
+
+fn run_adapter_tasks(
+    ctx: &Context,
+    tasks: Vec<crate::model::Task>,
+    stream: bool,
+    quiet: bool,
+) -> Result<Vec<TaskResult>> {
+    if !stream {
+        return run_task_list(ctx, "verify", tasks);
+    }
+    run_task_list_streaming(ctx, "verify", tasks, |result| {
+        if quiet && result.status == crate::model::TaskStatus::Skipped {
+            return;
+        }
+        let marker = match result.status {
+            crate::model::TaskStatus::Passed => "[PASS]",
+            crate::model::TaskStatus::Failed | crate::model::TaskStatus::Cancelled => "[FAIL]",
+            crate::model::TaskStatus::Skipped => "[SKIP]",
+        };
+        emit(
+            format!("{marker} {}", crate::report::compact_label(&result.label)),
+            false,
+        );
+    })
 }
 
 fn policy_tasks(kreport: &crate::model::KaizenReport) -> Vec<TaskResult> {

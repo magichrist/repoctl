@@ -90,8 +90,8 @@ pub fn init(
     };
 
     let files: Vec<(&str, FileWriter<'_>)> = vec![
-        (".repoctl/config.yaml", &templates::write_config_yaml),
-        (".repoctl/policies.yaml", &templates::write_policies_yaml),
+        ("docs/config.yaml", &templates::write_config_yaml),
+        ("docs/policies.yaml", &templates::write_policies_yaml),
         (".repoctl/baseline.json", &write_baseline),
         ("docs/ownership.yaml", &templates::write_ownership_yaml),
         ("docs/invariants.md", &|ctx| {
@@ -112,11 +112,11 @@ pub fn init(
         ),
         (".github/CODEOWNERS", &templates::write_codeowners),
         (
-            "PULL_REQUEST_TEMPLATE.md",
+            ".github/PULL_REQUEST_TEMPLATE.md",
             &templates::write_pull_request_template_md,
         ),
         (".github/SECURITY.md", &templates::write_security_md),
-        (".gitignore", &|ctx| templates::write_gitignore(ctx.root)),
+        (".gitignore", &templates::write_gitignore),
         ("CHANGELOG.md", &templates::write_changelog_md),
         (".github/workflows/ratchet-diff.yml", &|ctx| {
             templates::write_ratchet_diff_yml(ctx.root)
@@ -129,7 +129,7 @@ pub fn init(
     let conflicts: Vec<String> = files
         .iter()
         .map(|(path, _)| (*path).to_string())
-        .filter(|path| root.join(path).exists() && !force)
+        .filter(|path| *path != ".gitignore" && root.join(path).exists() && !force)
         .collect();
     if !conflicts.is_empty() {
         return Err(RepoctlError::Configuration(format!(
@@ -152,6 +152,7 @@ pub fn init(
                 conflicts: Vec<String>,
                 preserved: Vec<String>,
                 detected_languages: Vec<String>,
+                detection_mode: &'static str,
             }
             emit(
                 serde_json::to_string_pretty(&Report {
@@ -160,6 +161,11 @@ pub fn init(
                     conflicts: Vec::new(),
                     preserved: Vec::new(),
                     detected_languages: detected.iter().map(|l| l.as_str().to_string()).collect(),
+                    detection_mode: if detected.is_empty() {
+                        "auto"
+                    } else {
+                        "explicit"
+                    },
                 })
                 .map_err(|e| RepoctlError::Internal(e.to_string()))?,
                 quiet,
@@ -173,7 +179,12 @@ pub fn init(
                     lines.push(format!("    - {p}"));
                 }
             }
-            if !detected.is_empty() {
+            if detected.is_empty() {
+                lines.push(
+                    "  detected languages: none (auto-detection enabled for all supported languages)"
+                        .to_string(),
+                );
+            } else {
                 lines.push("  detected languages:".to_string());
                 for lang in &detected {
                     lines.push(format!("    - {}", lang.as_str()));

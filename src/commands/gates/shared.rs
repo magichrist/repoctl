@@ -31,6 +31,8 @@ pub fn select_test_tasks(ctx: &Context, changed: Option<&[String]>) -> (Vec<Task
     }
     let global = changed.iter().any(|p| {
         p.starts_with(".repoctl/")
+            || p == "docs/config.yaml"
+            || p == "docs/policies.yaml"
             || p == "Cargo.toml"
             || p == "Cargo.lock"
             || p == "package.json"
@@ -129,12 +131,21 @@ pub fn run_task_list(
     command: &str,
     tasks: Vec<Task>,
 ) -> crate::error::Result<Vec<TaskResult>> {
+    run_task_list_streaming(ctx, command, tasks, |_| {})
+}
+
+pub fn run_task_list_streaming(
+    ctx: &Context,
+    command: &str,
+    tasks: Vec<Task>,
+    on_result: impl FnMut(&TaskResult),
+) -> crate::error::Result<Vec<TaskResult>> {
     if tasks.is_empty() {
         return Ok(Vec::new());
     }
     let ordered = order_by_workflow(ctx, command, tasks);
     let ordered = task_util::order_tasks(ordered)?;
-    runner::run_tasks(&ctx.root, &ordered, ctx.max_parallel())
+    runner::run_tasks_with_progress(&ctx.root, &ordered, ctx.max_parallel(), on_result)
 }
 
 /// Retain only blocking (new or always-fail, not excepted, not baselined)
@@ -155,7 +166,19 @@ pub fn blocking(findings: &[Finding]) -> Vec<Finding> {
 
 /// Convert Kaizen findings into blocking diagnostics.
 pub fn findings_as_diagnostics(report: &KaizenReport) -> Vec<crate::error::Diagnostic> {
-    findings_to_diagnostics(&report.findings, !report.passed)
+    let blocking: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| {
+            f.exception.is_none()
+                && !matches!(
+                    f.baseline_status,
+                    BaselineStatus::Baseline | BaselineStatus::Fixed
+                )
+        })
+        .cloned()
+        .collect();
+    findings_to_diagnostics(&blocking, !report.passed)
 }
 
 /// Emit violations as non-blocking reported-only diagnostics when explicitly
@@ -189,25 +212,16 @@ pub fn category_task(
     }
     let bad = blocking(&findings);
     let passed = bad.is_empty();
-    let mut diags = findings_to_diagnostics(&bad, !passed);
+    let diags = findings_to_diagnostics(&bad, !passed);
     for f in &bad {
         covered.push(f.fingerprint.clone());
     }
-    if diags.is_empty() {
-        // Report non-blocking findings informationally (skipped), never as failures.
-        diags = findings_to_diagnostics(&findings, false);
-        for d in &mut diags {
-            d.skipped = true;
-        }
-    }
-    Some(synthetic_result(
-        id,
-        label,
-        kind,
-        passed,
-        format!("{} checked finding(s)", findings.len()),
-        diags,
-    ))
+    let detail = if bad.is_empty() {
+        format!("{} baselined or excepted finding(s)", findings.len())
+    } else {
+        format!("{} blocking finding(s)", bad.len())
+    };
+    Some(synthetic_result(id, label, kind, passed, detail, diags))
 }
 
 /// Gate task for Kaizen findings outside the grouped categories.

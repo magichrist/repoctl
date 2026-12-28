@@ -73,8 +73,13 @@ pub(crate) fn source_roots(root: &Path) -> Vec<String> {
 
 /// Extension globs for detected languages so root-level source files are covered.
 pub(crate) fn language_globs(detected: &[Language]) -> Vec<String> {
+    let langs: Vec<Language> = if detected.is_empty() {
+        Language::ALL.to_vec()
+    } else {
+        detected.to_vec()
+    };
     let mut globs = Vec::new();
-    for lang in detected {
+    for lang in langs {
         for ext in match lang {
             Language::Python => &["*.py"][..],
             Language::Rust => &["*.rs"],

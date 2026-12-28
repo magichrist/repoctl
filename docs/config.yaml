@@ -1,0 +1,45 @@
+version: 1
+project:
+  name: repoctl
+  languages:
+  - rust
+detection:
+  enabled: true
+  supported:
+  - rust
+  monorepo: false
+  classify_generated: true
+paths:
+  source: auto
+  tests: auto
+  exclude:
+  - .git
+  - .venv
+  - venv
+  - node_modules
+  - target
+  - dist
+  - build
+  - .mypy_cache
+  - .pytest_cache
+  - __pycache__
+  - .ruff_cache
+  - .next
+  - .cache
+  - coverage
+tools:
+  rust:
+    formatter: rustfmt
+    linter: clippy
+    tester: cargo
+    typechecker: cargo-check
+agents:
+  enabled: true
+  instruction_file: AGENTS.md
+  require_plan: true
+  require_final_verification: true
+workflow:
+  incremental_tests: true
+  full_verification_on_release: true
+  max_parallel_tasks: 4
+exceptions: []

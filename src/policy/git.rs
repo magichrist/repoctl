@@ -78,6 +78,17 @@ fn validate_subject(subject: &str, policies: &GitPolicy, errors: &mut Vec<String
 
 /// Scan text content for high-confidence secrets, returning critical findings
 /// that are never eligible for baseline grandfathering.
+/// Scan a file's content, honoring explicit inline allow markers
+/// (`gitleaks:allow` / `repoctl:allow`) used by auditable test fixtures.
+pub fn scan_content_file(path: &str, content: &str, policies: &Policies) -> Vec<Finding> {
+    let filtered = content
+        .lines()
+        .filter(|line| !line.contains("gitleaks:allow") && !line.contains("repoctl:allow"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    scan_content(path, &filtered, policies)
+}
+
 pub fn scan_content(path: &str, content: &str, policies: &Policies) -> Vec<Finding> {
     if !policies.git.reject_secrets && !policies.security.secret_scan {
         return Vec::new();

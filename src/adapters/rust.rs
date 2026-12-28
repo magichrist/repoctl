@@ -428,15 +428,15 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
         if let Some(security) = config.tools.for_language(LANG).get("security") {
             let security = security.trim();
             let (name, command, args, hint) = match security {
-                "gitleaks" => (
-                    "gitleaks",
-                    "gitleaks",
+                "gitleaks" | "betterleaks" => (
+                    security,
+                    security,
                     vec![
                         "detect".to_string(),
                         "--no-banner".to_string(),
                         "--redact".to_string(),
                     ],
-                    "Install gitleaks (https://github.com/gitleaks/gitleaks).",
+                    "Install gitleaks (https://github.com/gitleaks/gitleaks) or betterleaks.",
                 ),
                 "semgrep" => (
                     "semgrep",
@@ -458,11 +458,11 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
                     other,
                     other,
                     Vec::new(),
-                    "Configure tools.rust.security as 'gitleaks', 'semgrep', or 'none'.",
+                    "Configure tools.rust.security as 'gitleaks', 'betterleaks', 'semgrep', or 'none'.",
                 ),
             };
             let requirement = match security {
-                "gitleaks" | "semgrep" => Requirement::Optional,
+                "gitleaks" | "betterleaks" | "semgrep" => Requirement::Optional,
                 _ => Requirement::Unavailable,
             };
             let mut cap = make_cap(
@@ -482,7 +482,7 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
                 ),
             );
             match security {
-                "gitleaks" | "semgrep" => {}
+                "gitleaks" | "betterleaks" | "semgrep" => {}
                 "none" | "off" | "disabled" => {
                     cap.unavailable_reason =
                         Some("Rust security scan disabled by configuration".to_string());
@@ -490,7 +490,7 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
                 other => unavailable(
                     &mut cap,
                     format!("Unknown configured Rust security scanner '{other}'"),
-                    &["gitleaks", "semgrep", "none"],
+                    &["gitleaks", "betterleaks", "semgrep", "none"],
                     other,
                 ),
             }
@@ -499,25 +499,19 @@ fn build(project: &Project, config: &Config) -> Vec<Capability> {
     }
 
     // Cross-language optional security tools, emitted once at the project root.
+    let scanner = super::secret_scanner(&project.root);
+    let scanner_label = if scanner.command == "betterleaks" {
+        "Betterleaks"
+    } else {
+        "Gitleaks"
+    };
     caps.push(make_cap(
         ".",
         "security",
         "secret-scan",
         TaskKind::SecretScan,
-        "Secret scan (Gitleaks)",
-        tool(
-            "gitleaks",
-            "gitleaks",
-            vec![
-                "detect".to_string(),
-                "--no-banner".to_string(),
-                "--redact".to_string(),
-            ],
-            Requirement::Optional,
-            None,
-            "Scan repository for leaked secrets with Gitleaks",
-            "Install gitleaks (https://github.com/gitleaks/gitleaks).",
-        ),
+        format!("Secret scan ({scanner_label})"),
+        scanner,
     ));
     caps.push(make_cap(
         ".",

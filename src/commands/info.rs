@@ -129,7 +129,7 @@ pub fn doctor(ctx: &Context, format: OutputFormat, quiet: bool, no_color: bool) 
     let _ = no_color;
     if statuses.iter().any(|s| s.required && !s.available) {
         emit_error(
-            "doctor: required tools are missing; install them or adjust .repoctl/config.yaml (never silently skipped)."
+            "doctor: required tools are missing; install them or adjust docs/config.yaml (never silently skipped)."
                 .to_string(),
         );
         Ok(EXIT_TOOL_MISSING)
@@ -288,7 +288,9 @@ pub fn agent(
         .all_changed_paths()
         .into_iter()
         .filter(|p| {
-            p == ".repoctl/policies.yaml"
+            p == "docs/policies.yaml"
+                || p == "docs/config.yaml"
+                || p == ".repoctl/policies.yaml"
                 || p == ".repoctl/baseline.json"
                 || p == ".repoctl/config.yaml"
         })

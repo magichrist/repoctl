@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "generated_by": "repoctl",
+  "entries": [
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "01824bda60c8ee94deaf57b07c37bf81",
+      "path": "src/kaizen/registry.rs",
+      "severity": "medium",
+      "message": "Function 'rules' spans 211 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "217e12c73f4ce6074dd96af6e66809c0",
+      "path": "src/commands/mod.rs",
+      "severity": "medium",
+      "message": "Function 'run_command' spans 91 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "2e7fbeb96203fdcf73ede658f963fa71",
+      "path": "tests/adapters/python_tests.rs",
+      "severity": "medium",
+      "message": "Function 'python_default_tools_and_tasks_follow_plan04' spans 86 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "33637c169bc3dcc9103f70eef22e4ea1",
+      "path": "src/commands/info.rs",
+      "severity": "medium",
+      "message": "Function 'inspect' spans 101 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "35d27760d23b9a443fea072396b114a8",
+      "path": "src/policy/invariants.rs",
+      "severity": "medium",
+      "message": "Function 'parse_invariants' spans 122 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "499d10e6bba6a2c4c60d0c8123f7e647",
+      "path": "tests/agent/main.rs",
+      "severity": "medium",
+      "message": "Function 'context_packet_is_complete_and_deterministic' spans 101 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "4ffb75c8f750cd6e11a51b5c2dccef33",
+      "path": "src/commands/gates/shared.rs",
+      "severity": "medium",
+      "message": "Function 'select_test_tasks' spans 82 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "7ebf78a557c481cfb2a997d12cf8b348",
+      "path": "src/adapters/python.rs",
+      "severity": "medium",
+      "message": "Function 'source_tasks' spans 246 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "8123b9251eddc7b503554c98a494497d",
+      "path": "tests/cli/smoke.rs",
+      "severity": "medium",
+      "message": "Function 'init_creates_all_files_and_preserves_existing' spans 121 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "a3fad2b76d2562bfcc66c3fec13b41d2",
+      "path": "tests/adapters/rust_tests.rs",
+      "severity": "medium",
+      "message": "Function 'rust_default_commands_are_non_mutating_and_complete' spans 104 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "a5a354638298543cac4ea5dd92ab7bc3",
+      "path": "tests/detection/main.rs",
+      "severity": "medium",
+      "message": "Function 'scanner_classifies_all_file_classes_and_skips_binaries' spans 209 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "af104a247e0e2ecf48049d3b30755aea",
+      "path": "tests/git/main.rs",
+      "severity": "medium",
+      "message": "Function 'diff_report_separates_staged_unstaged_untracked_and_numstat_counts' spans 92 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "d64b1c5cbf26f30ac248e54ec9472dab",
+      "path": "src/execution/runner.rs",
+      "severity": "medium",
+      "message": "Function 'execute_task' spans 166 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "ddbb7fdbed13c96381a576c95adcdf33",
+      "path": "src/adapters/rust.rs",
+      "severity": "medium",
+      "message": "Function 'build' spans 403 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "e5b85275cc50c286f6b8affb1ac7e00e",
+      "path": "src/adapters/python.rs",
+      "severity": "medium",
+      "message": "Function 'build' spans 344 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-002",
+      "fingerprint": "f752a2a98673000a12e1200d3c9d9feb",
+      "path": "tests/config/main.rs",
+      "severity": "medium",
+      "message": "Function 'validates_syntax_unknown_fields_languages_patterns_workflows_and_baseline' spans 109 lines (max_function_lines 80)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-003",
+      "fingerprint": "68a1edb0a31acf508ce77303e3ea3b34",
+      "path": "src/policy/structure.rs",
+      "severity": "high",
+      "message": "Function 'sanitize_code' has cyclomatic complexity ~25 (max_cyclomatic 20)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-003",
+      "fingerprint": "8958d3cf0885ead0f984fa9f96c250dc",
+      "path": "src/policy/mod.rs",
+      "severity": "high",
+      "message": "Function 'infer_file_class' has cyclomatic complexity ~23 (max_cyclomatic 20)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-003",
+      "fingerprint": "c35509312c951718456d123e51390235",
+      "path": "src/adapters/rust.rs",
+      "severity": "high",
+      "message": "Function 'build' has cyclomatic complexity ~22 (max_cyclomatic 20)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-003",
+      "fingerprint": "d0ad42e913f3270358ace72d7ea36862",
+      "path": "src/project/scanner.rs",
+      "severity": "high",
+      "message": "Function 'scan' has cyclomatic complexity ~22 (max_cyclomatic 20)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-003",
+      "fingerprint": "edc627b5785764d19619f23404c0a78c",
+      "path": "src/commands/gates/shared.rs",
+      "severity": "high",
+      "message": "Function 'select_test_tasks' has cyclomatic complexity ~31 (max_cyclomatic 20)",
+      "first_seen": "2026-12-28"
+    },
+    {
+      "rule_id": "KZN-SRC-003",
+      "fingerprint": "f2c5741de38dba33973b33963e95bc61",
+      "path": "src/adapters/python.rs",
+      "severity": "high",
+      "message": "Function 'build' has cyclomatic complexity ~21 (max_cyclomatic 20)",
+      "first_seen": "2026-12-28"
+    }
+  ]
+}

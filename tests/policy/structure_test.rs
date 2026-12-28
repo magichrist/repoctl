@@ -164,7 +164,7 @@ fn structure_excludes_generated_from_size_rules() {
 fn structure_detects_large_file() {
     let tmp = TempDir::new().unwrap();
     let mut content = String::new();
-    for _ in 0..900 {
+    for _ in 0..1600 {
         content.push_str("fn foo() {}\n");
     }
     write_file(&tmp, "src/big_file.rs", &content);
@@ -206,8 +206,12 @@ fn structure_detects_long_function() {
 #[test]
 fn structure_detects_high_complexity() {
     let tmp = TempDir::new().unwrap();
-    let content = "def complex():\n    if a:\n        if b:\n            if c:\n                if d:\n                    if e:\n                        if f:\n                            if g:\n                                if h:\n                                    if i:\n                                        if j:\n                                            return True\n";
-    write_file(&tmp, "src/complex.py", content);
+    let mut content = String::from("def complex():\n");
+    for _ in 0..22 {
+        content.push_str("    if a:\n");
+    }
+    content.push_str("        return True\n");
+    write_file(&tmp, "src/complex.py", &content);
 
     let config = empty_config();
     let policies = empty_policies();

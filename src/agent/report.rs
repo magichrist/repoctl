@@ -35,7 +35,14 @@ pub fn validate(
         .map(|p| normalize_relative(root, Path::new(p)))
         .filter(|p| {
             let normalized = p.trim_start_matches("./").replace('\\', "/");
-            normalized == ".repoctl/policies.yaml" || normalized == ".repoctl/baseline.json"
+            matches!(
+                normalized.as_str(),
+                "docs/policies.yaml"
+                    | "docs/config.yaml"
+                    | ".repoctl/policies.yaml"
+                    | ".repoctl/config.yaml"
+                    | ".repoctl/baseline.json"
+            )
         })
         .collect();
     let policy_detail = if protected.is_empty() {

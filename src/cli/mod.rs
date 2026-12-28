@@ -34,7 +34,7 @@ pub struct Cli {
     #[arg(long, global = true, value_enum, default_value_t = FormatArg::Human)]
     pub format: FormatArg,
 
-    /// Suppress non-essential output.
+    /// Hide skipped checks ([SKIP]) from human output.
     #[arg(long, short, global = true)]
     pub quiet: bool,
 
@@ -56,7 +56,7 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Initialize `.repoctl/` and starter `AGENTS.md`.
+    /// Initialize committed `docs/` policy/config and starter `AGENTS.md`.
     Init(InitArgs),
     /// Detect languages, manifests, workspaces, and toolchains.
     Detect,
@@ -84,7 +84,7 @@ pub enum Command {
 
 #[derive(Debug, clap::Args)]
 pub struct InitArgs {
-    /// Overwrite existing `.repoctl/` configuration and `AGENTS.md` files.
+    /// Overwrite existing generated `docs/`, `.github/`, and `AGENTS.md` files.
     #[arg(long)]
     pub force: bool,
     /// GitHub owner/handle written to CODEOWNERS and docs/ownership.yaml.

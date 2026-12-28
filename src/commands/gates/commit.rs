@@ -7,7 +7,9 @@ use crate::commands::{emit, finish_run, show_run, synthetic_result, Context};
 use crate::error::{Diagnostic, Result, Severity, EXIT_OK};
 use crate::git;
 use crate::kaizen::ratchet;
-use crate::model::{findings_to_diagnostics, OutputFormat, RunStatus, TaskKind, TaskStatus};
+use crate::model::{
+    findings_to_diagnostics, OutputFormat, Requirement, RunStatus, Task, TaskKind, TaskStatus,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub fn commit_gate(
@@ -79,7 +81,7 @@ pub fn commit_gate(
                 d.severity = Severity::Medium;
                 secret_diags.push(d);
             } else if let Ok(content) = String::from_utf8(bytes) {
-                let findings = crate::policy::git::scan_content(path, &content, &ctx.policies);
+                let findings = crate::policy::git::scan_content_file(path, &content, &ctx.policies);
                 secret_diags.extend(findings_to_diagnostics(&findings, true));
             }
         }
@@ -140,8 +142,21 @@ pub fn commit_gate(
         }
     }
 
-    // 4. Affected tests with deterministic fallback.
-    let (test_tasks, _full, reason) = select_test_tasks(ctx, Some(&changed));
+    // 4. Language-aware local CI gates (configured tools for every detected
+    // language), plus affected-test fallback for projects without CI tasks.
+    let ci_tasks = local_ci_tasks(ctx);
+    let (test_tasks, _full, reason) = if ci_tasks
+        .iter()
+        .any(|t| matches!(t.kind, TaskKind::UnitTests | TaskKind::IntegrationTests))
+    {
+        (
+            Vec::new(),
+            true,
+            "local CI gates run full test suites".into(),
+        )
+    } else {
+        select_test_tasks(ctx, Some(&changed))
+    };
     if test_tasks.is_empty() {
         skipped.push("affected tests (no test tasks configured for detected languages)".into());
     } else {
@@ -157,6 +172,9 @@ pub fn commit_gate(
         emit(format!("commit-gate test selection: {reason}"), true);
     }
 
+    // 5. Local CI quality gates so failures are caught before reaching Actions.
+    results.extend(run_task_list(ctx, "commit-gate", ci_tasks)?);
+
     let mut report = finish_run("commit-gate", ctx, results, extra_diags);
     let code = show_run(&report, format, verbose, quiet, no_color)?;
     if !skipped.is_empty() && format == OutputFormat::Human && !quiet {
@@ -169,4 +187,43 @@ pub fn commit_gate(
         report.status = RunStatus::Failed;
     }
     Ok(code)
+}
+
+/// Quality tasks built from the canonical adapters for every detected language
+/// and its configured tools: a Python project runs ruff/pytest/pyright, a Rust
+/// project runs cargo fmt/clippy/test/build, and JS/TS projects use their own
+/// configured toolchains. Never hardcodes a single language's tools.
+fn local_ci_tasks(ctx: &Context) -> Vec<Task> {
+    let mut tasks: Vec<Task> = crate::adapters::tasks(&ctx.project, &ctx.config)
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.kind,
+                TaskKind::FormatCheck
+                    | TaskKind::Lint
+                    | TaskKind::Typecheck
+                    | TaskKind::UnitTests
+                    | TaskKind::IntegrationTests
+                    | TaskKind::Build
+            )
+        })
+        .collect();
+    if ctx
+        .project
+        .languages
+        .iter()
+        .any(|d| d.language == crate::model::Language::Rust)
+    {
+        tasks.push(Task::new(
+            "rust:.:doc-test",
+            TaskKind::UnitTests,
+            "Rust doc tests",
+            vec!["cargo".into(), "test".into(), "--doc".into()],
+            Some(".".into()),
+            Requirement::Required,
+            Some(crate::model::Language::Rust),
+            None,
+        ));
+    }
+    tasks
 }

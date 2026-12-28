@@ -217,8 +217,22 @@ fn ctx(root: PathBuf) -> Result<Context> {
     Context::load(root, false)
 }
 
+/// Print human/machine output. With `-q`, omit `[SKIP]` lines while keeping
+/// pass/fail results, summaries, and JSON/SARIF payloads intact.
 pub fn emit(text: String, quiet: bool) {
-    if !quiet && !text.is_empty() {
+    if text.is_empty() {
+        return;
+    }
+    if quiet {
+        let kept: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("[SKIP]"))
+            .collect();
+        if kept.is_empty() {
+            return;
+        }
+        println!("{}", kept.join("\n"));
+    } else {
         println!("{text}");
     }
 }
@@ -239,6 +253,13 @@ pub fn finish_run(
     for result in &results {
         diagnostics.extend(result.diagnostics.clone());
     }
+    let mut unique: Vec<Diagnostic> = Vec::new();
+    for diag in diagnostics {
+        if !unique.contains(&diag) {
+            unique.push(diag);
+        }
+    }
+    diagnostics = unique;
     results.sort_by(|a, b| a.task_id.cmp(&b.task_id));
     crate::execution::task::build_run_report(command, &ctx.root, results, diagnostics)
 }
@@ -285,6 +306,18 @@ pub fn show_run(
     Ok(run_exit_code(report))
 }
 
+pub fn show_run_compact(
+    report: &RunReport,
+    format: OutputFormat,
+    verbose: bool,
+    quiet: bool,
+    no_color: bool,
+) -> Result<i32> {
+    let text = report::render_run_compact(report, format, verbose, no_color)?;
+    emit(text, quiet);
+    Ok(run_exit_code(report))
+}
+
 /// Convert Kaizen findings into a deterministic policy task result.
 pub fn kaizen_task(
     id: &str,
@@ -292,7 +325,21 @@ pub fn kaizen_task(
     report: &crate::model::KaizenReport,
     required: bool,
 ) -> TaskResult {
-    let diagnostics = findings_to_diagnostics(&report.findings, !report.passed);
+    // Only blocking findings belong in run diagnostics; baselined or excepted
+    // violations are already summarized in stdout and must not flood the log.
+    let blocking: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| {
+            f.exception.is_none()
+                && !matches!(
+                    f.baseline_status,
+                    crate::model::BaselineStatus::Baseline | crate::model::BaselineStatus::Fixed
+                )
+        })
+        .cloned()
+        .collect();
+    let diagnostics = findings_to_diagnostics(&blocking, !report.passed);
     let status = if !report.passed {
         TaskStatus::Failed
     } else {

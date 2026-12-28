@@ -125,8 +125,8 @@ fn init_creates_all_files_and_preserves_existing() {
         .map(|v| v.as_str().unwrap().to_string())
         .collect();
     for expected in [
-        ".repoctl/config.yaml",
-        ".repoctl/policies.yaml",
+        "docs/config.yaml",
+        "docs/policies.yaml",
         ".repoctl/baseline.json",
         "docs/ownership.yaml",
         "docs/invariants.md",
@@ -136,7 +136,7 @@ fn init_creates_all_files_and_preserves_existing() {
         ".github/ISSUE_TEMPLATE/bug_report.md",
         ".github/ISSUE_TEMPLATE/feature_request.md",
         ".github/CODEOWNERS",
-        "PULL_REQUEST_TEMPLATE.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
         ".github/SECURITY.md",
         ".gitignore",
         "CHANGELOG.md",
@@ -189,11 +189,14 @@ fn init_creates_all_files_and_preserves_existing() {
     assert!(codeowners.contains("@Test"), "{codeowners}");
     assert!(!codeowners.contains("userNameofGithubAccount"));
 
-    let config = std::fs::read_to_string(root.join(".repoctl/config.yaml")).unwrap();
+    let config = std::fs::read_to_string(root.join("docs/config.yaml")).unwrap();
     let config_yaml: serde_yaml::Value =
         serde_yaml::from_str(&config).expect("config.yaml must be valid YAML");
-    assert!(config_yaml["tools"].get("javascript").is_none());
-    assert!(config_yaml["tools"].get("typescript").is_none());
+    // Empty repos configure auto-detection with all supported languages/tools.
+    assert_eq!(config_yaml["project"]["languages"], "auto");
+    assert_eq!(json["detection_mode"], "auto");
+    assert!(config_yaml["tools"].get("javascript").is_some());
+    assert!(config_yaml["tools"].get("typescript").is_some());
 
     let bug_report =
         std::fs::read_to_string(root.join(".github/ISSUE_TEMPLATE/bug_report.md")).unwrap();
@@ -203,9 +206,9 @@ fn init_creates_all_files_and_preserves_existing() {
             .unwrap()
             .contains("org/repo")
     );
-    assert!(std::fs::read_to_string(root.join(".gitignore"))
-        .unwrap()
-        .contains(".env"));
+    let gitignore = std::fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(gitignore.contains(".repoctl/"), "{gitignore}");
+    assert!(gitignore.contains(".env"), "{gitignore}");
 
     // Verify detected_languages field exists (may be empty for empty dir)
     let _detected: Vec<String> = json["detected_languages"]
@@ -227,6 +230,48 @@ fn init_creates_all_files_and_preserves_existing() {
 
     let out = run(root, &["init", "--force"]);
     assert!(out.status.success(), "{}", stderr(&out));
+}
+
+#[test]
+fn init_on_empty_repo_enables_auto_detection_for_future_code() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_git(root);
+    let out = run(root, &["init", "--format", "json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(json["detected_languages"], serde_json::json!([]));
+    assert_eq!(json["detection_mode"], "auto");
+
+    let config: Value =
+        serde_yaml::from_str(&std::fs::read_to_string(root.join("docs/config.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(config["project"]["languages"], "auto");
+    assert_eq!(
+        config["detection"]["supported"],
+        serde_json::json!(["python", "javascript", "typescript", "rust"])
+    );
+    for lang in ["python", "javascript", "typescript", "rust"] {
+        assert!(config["tools"].get(lang).is_some(), "missing tools.{lang}");
+    }
+    let ownership = std::fs::read_to_string(root.join("docs/ownership.yaml")).unwrap();
+    for glob in ["*.py", "*.rs", "*.js", "*.ts"] {
+        assert!(ownership.contains(glob), "{ownership}");
+    }
+
+    // Adding the first source file is detected without editing config.
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/app.py"), "def f() -> None:\n    pass\n").unwrap();
+    let out = run(root, &["detect", "--format", "json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let detected: Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let langs: Vec<&str> = detected["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["language"].as_str().unwrap())
+        .collect();
+    assert_eq!(langs, vec!["python"]);
 }
 
 #[test]
@@ -259,22 +304,44 @@ fn init_config_and_policies_follow_detected_languages() {
     assert_eq!(json["detected_languages"], serde_json::json!(["rust"]));
 
     let config: Value =
-        serde_yaml::from_str(&std::fs::read_to_string(root.join(".repoctl/config.yaml")).unwrap())
+        serde_yaml::from_str(&std::fs::read_to_string(root.join("docs/config.yaml")).unwrap())
             .unwrap();
     assert_eq!(config["project"]["name"], "app");
     assert_eq!(config["project"]["languages"], serde_json::json!(["rust"]));
     assert!(config["tools"].get("rust").is_some());
     assert!(config["tools"].get("javascript").is_none());
 
-    let policies: Value = serde_yaml::from_str(
-        &std::fs::read_to_string(root.join(".repoctl/policies.yaml")).unwrap(),
-    )
-    .unwrap();
+    let policies: Value =
+        serde_yaml::from_str(&std::fs::read_to_string(root.join("docs/policies.yaml")).unwrap())
+            .unwrap();
     assert_eq!(
         policies["architecture"]["ownership_file"],
         "docs/ownership.yaml"
     );
+    assert_eq!(policies["architecture"]["enforce_boundaries"], true);
+    assert_eq!(policies["complexity"]["max_cyclomatic"], 20);
+    assert_eq!(policies["complexity"]["max_file_lines"], 1500);
     assert!(root.join("docs/ownership.yaml").is_file());
+}
+
+#[test]
+fn init_preserves_and_extends_existing_gitignore() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_git(root);
+    std::fs::write(root.join(".gitignore"), "# custom\nmy-artifacts/\n").unwrap();
+
+    let out = run(root, &["init", "--format", "json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = std::fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(text.starts_with("# custom\nmy-artifacts/\n"), "{text}");
+    assert!(text.contains(".repoctl/"), "{text}");
+    assert!(text.lines().filter(|l| *l == ".repoctl/").count() == 1);
+
+    let out = run(root, &["init", "--force"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = std::fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(text.lines().filter(|l| *l == ".repoctl/").count() == 1);
 }
 
 #[test]
@@ -312,7 +379,7 @@ fn init_adapts_to_multiple_languages_and_seeds_baseline() {
     assert!(codeowners.contains("@acme/eng"), "{codeowners}");
     let ownership = std::fs::read_to_string(root.join("docs/ownership.yaml")).unwrap();
     assert!(ownership.contains("@acme/eng"), "{ownership}");
-    let config = std::fs::read_to_string(root.join(".repoctl/config.yaml")).unwrap();
+    let config = std::fs::read_to_string(root.join("docs/config.yaml")).unwrap();
     assert!(config.contains("typescript:"));
     assert!(config.contains("python:"));
     assert!(!config.contains("rust:"));
@@ -517,6 +584,122 @@ fn verify_only_checks_detected_languages() {
     assert!(!text.contains("javascript "), "{text}");
     assert!(!text.contains("typescript "), "{text}");
     assert!(!text.contains("Python "), "{text}");
+}
+
+#[test]
+fn commit_gate_uses_detected_language_tools() {
+    fn commands_of(root: &Path, message: &str) -> Vec<String> {
+        let git = |args: &[&str]| {
+            assert!(Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "chore: initial"]);
+        let out = run(root, &["commit-gate", "-m", message, "--format", "json"]);
+        let json: Value = serde_json::from_str(&stdout(&out)).unwrap();
+        json["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["command"].as_array())
+            .map(|argv| {
+                argv.iter()
+                    .filter_map(|v| v.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    }
+
+    let rust = TempDir::new().unwrap();
+    init_rust_fixture(rust.path());
+    init_git(rust.path());
+    assert!(run(rust.path(), &["init", "--seed-baseline"])
+        .status
+        .success());
+    let rust_cmds = commands_of(rust.path(), "feat: add rust");
+    assert!(
+        rust_cmds.iter().any(|c| c.contains("fmt --check")),
+        "{rust_cmds:?}"
+    );
+    assert!(
+        rust_cmds.iter().any(|c| c.contains("clippy")),
+        "{rust_cmds:?}"
+    );
+    assert!(
+        rust_cmds.iter().any(|c| c.contains("test --doc")),
+        "{rust_cmds:?}"
+    );
+    assert!(
+        !rust_cmds.iter().any(|c| c.contains("ruff")),
+        "{rust_cmds:?}"
+    );
+
+    let python = TempDir::new().unwrap();
+    let root = python.path();
+    init_git(root);
+    std::fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"pyapp\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/app.py"), "def f() -> None:\n    pass\n").unwrap();
+    assert!(run(root, &["init", "--seed-baseline"]).status.success());
+    let py_cmds = commands_of(root, "feat: add python");
+    assert!(py_cmds.iter().any(|c| c.contains("ruff")), "{py_cmds:?}");
+    assert!(
+        py_cmds
+            .iter()
+            .any(|c| c.contains("pytest") || c.contains("unittest")),
+        "{py_cmds:?}"
+    );
+    assert!(!py_cmds.iter().any(|c| c.contains("cargo")), "{py_cmds:?}");
+}
+
+#[test]
+fn verify_streams_task_progress_without_ansi_colors() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_rust_fixture(root);
+    init_git(root);
+    assert!(run(root, &["init", "--seed-baseline"]).status.success());
+
+    let out = run(root, &["verify"]);
+    let text = stdout(&out);
+    assert!(!text.contains('\x1b'), "{text:?}");
+    assert!(text.contains("[PASS]"), "{text}");
+    assert!(text.contains("Summary:"), "{text}");
+    let plain = stdout(&run(root, &["verify", "--no-color"]));
+    let mut expected_lines: Vec<&str> = plain.lines().collect();
+    let mut actual_lines: Vec<&str> = text.lines().collect();
+    expected_lines.sort();
+    actual_lines.sort();
+    assert_eq!(actual_lines, expected_lines);
+}
+
+#[test]
+fn quiet_flag_hides_skipped_runs_only() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    init_rust_fixture(root);
+    init_git(root);
+    assert!(run(root, &["init", "--seed-baseline"]).status.success());
+
+    let normal = stdout(&run(root, &["verify"]));
+    assert!(normal.contains("[SKIP]"), "{normal}");
+    let quiet = stdout(&run(root, &["-q", "verify"]));
+    assert!(!quiet.contains("[SKIP]"), "{quiet}");
+    assert!(quiet.contains("[PASS]"), "{quiet}");
+    assert!(quiet.contains("Summary:"), "{quiet}");
+
+    let json = stdout(&run(root, &["-q", "verify", "--format", "json"]));
+    let parsed: Value = serde_json::from_str(&json).unwrap();
+    assert!(parsed.get("tasks").is_some());
 }
 
 #[test]

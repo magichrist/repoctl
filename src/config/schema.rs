@@ -317,9 +317,9 @@ pub struct ComplexityPolicy {
 impl Default for ComplexityPolicy {
     fn default() -> Self {
         Self {
-            max_cyclomatic: 10,
+            max_cyclomatic: 20,
             max_function_lines: 80,
-            max_file_lines: 800,
+            max_file_lines: 1500,
             exclusions: Vec::new(),
         }
     }
