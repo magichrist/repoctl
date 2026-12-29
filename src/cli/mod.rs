@@ -80,6 +80,8 @@ pub enum Command {
     Agent(AgentArgs),
     /// Check release readiness (never publishes or pushes).
     Release(ReleaseArgs),
+    /// Manage opt-in local Git hooks (`install`, `status`, `uninstall`).
+    Hooks(HooksArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -113,15 +115,25 @@ pub struct CommitGateArgs {
     /// Allow new Kaizen findings in this change (still reports them).
     #[arg(long)]
     pub allow_new_violations: bool,
+    /// Create the commit with `git commit -m <message>` after all checks pass.
+    /// Requires `-m` and refuses to commit when any check was skipped or failed.
+    #[arg(long, requires = "message", conflicts_with = "allow_new_violations")]
+    pub commit: bool,
 }
 
 #[derive(Debug, clap::Args)]
 pub struct KaizenArgs {
     /// Explicitly rebuild `.repoctl/baseline.json` from current findings.
-    #[arg(long, conflicts_with = "strict")]
+    #[arg(long, conflicts_with_all = ["strict", "prune_fixed", "explain"])]
     pub refresh: bool,
+    /// Remove baseline entries confirmed fixed by current findings.
+    #[arg(long, conflicts_with_all = ["strict", "refresh", "changed", "explain"])]
+    pub prune_fixed: bool,
+    /// Explain a finding or baseline entry by canonical/legacy fingerprint.
+    #[arg(long, conflicts_with_all = ["refresh", "prune_fixed", "strict"])]
+    pub explain: Option<String>,
     /// Reject all findings, ignoring existing baseline entries.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["refresh", "prune_fixed", "explain"])]
     pub strict: bool,
     /// Restrict analysis to paths changed in Git.
     #[arg(long)]
@@ -143,6 +155,29 @@ pub struct ReleaseArgs {
     /// Skip full verification (not recommended; main/release should stay full).
     #[arg(long)]
     pub skip_verify: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct HooksArgs {
+    #[command(subcommand)]
+    pub command: HooksCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HooksCommand {
+    /// Install pre-commit and pre-push hooks that run repoctl gates.
+    Install(HooksInstallArgs),
+    /// Show hook installation status.
+    Status,
+    /// Remove repoctl-managed hooks (foreign hooks are preserved).
+    Uninstall,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct HooksInstallArgs {
+    /// Replace existing hook scripts not managed by repoctl.
+    #[arg(long)]
+    pub force: bool,
 }
 
 /// Run the parsed CLI and return a stable process exit code.

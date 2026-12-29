@@ -547,7 +547,7 @@ impl Finding {
         let rule_id = rule_id.into();
         let path = path.into();
         let message = message.into();
-        let fingerprint = make_fingerprint(&rule_id, &path, &message);
+        let fingerprint = make_stable_fingerprint(&rule_id, &path, None, &message);
         Self {
             rule_id,
             category,
@@ -568,7 +568,20 @@ impl Finding {
 
     pub fn with_line(mut self, line: u32) -> Self {
         self.line = Some(line);
+        self.fingerprint =
+            make_stable_fingerprint(&self.rule_id, &self.path, self.line, &self.message);
         self
+    }
+
+    /// Legacy message-based fingerprint, retained so grandfathered baseline
+    /// entries written by earlier versions keep matching without editing them.
+    pub fn legacy_fingerprint(&self) -> String {
+        make_fingerprint(&self.rule_id, &self.path, &self.message)
+    }
+
+    /// Canonical and legacy baseline keys for this finding, in match order.
+    pub fn fingerprint_keys(&self) -> (String, String) {
+        (self.fingerprint.clone(), self.legacy_fingerprint())
     }
 
     pub fn with_rationale(mut self, rationale: impl Into<String>) -> Self {
@@ -598,6 +611,8 @@ impl Finding {
 }
 
 /// Stable hash over rule, normalized path, and normalized message.
+///
+/// Retained for backward compatibility with legacy baselines and v0 migration.
 pub fn make_fingerprint(rule_id: &str, path: &str, message: &str) -> String {
     let normalized_path = path.replace('\\', "/").trim_start_matches("./").to_string();
     let normalized_message = message.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -611,12 +626,83 @@ pub fn make_fingerprint(rule_id: &str, path: &str, message: &str) -> String {
     hex::encode(&digest[..16])
 }
 
+/// Collapse numeric metrics (line spans, complexity counters, thresholds) so
+/// prose or metric updates do not invalidate a grandfathered violation.
+pub fn normalize_metrics(message: &str) -> String {
+    let mut out = String::new();
+    let mut digits = false;
+    for ch in message
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+    {
+        if ch.is_ascii_digit() {
+            if !digits {
+                out.push('#');
+                digits = true;
+            }
+        } else {
+            out.push(ch);
+            digits = false;
+        }
+    }
+    out
+}
+
+/// Canonical fingerprint over rule, normalized path, line, and a numeric-
+/// normalized message. Metric changes (line spans, complexity counters) do not
+/// invalidate grandfathered violations, while distinct rules, locations, and
+/// finding kinds stay separate.
+pub fn make_stable_fingerprint(
+    rule_id: &str,
+    path: &str,
+    line: Option<u32>,
+    message: &str,
+) -> String {
+    let normalized_path = path.replace('\\', "/").trim_start_matches("./").to_string();
+    let normalized_message = normalize_metrics(message);
+    let mut hasher = Sha256::new();
+    hasher.update(rule_id.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(normalized_path.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(line.unwrap_or(0).to_string().as_bytes());
+    hasher.update(b"\0");
+    hasher.update(normalized_message.as_bytes());
+    let digest = hasher.finalize();
+    hex::encode(&digest[..16])
+}
+
+/// Whether a baseline entry grandfathered this finding.
+///
+/// Matches canonical stable fingerprints, exact legacy message hashes, and
+/// legacy entries whose message differs only in numeric metrics.
+pub fn finding_matches_baseline_entry(finding: &Finding, entry: &BaselineEntry) -> bool {
+    let (stable, legacy) = finding.fingerprint_keys();
+    if entry.fingerprint == stable || entry.fingerprint == legacy {
+        return true;
+    }
+    let same_rule_and_path = entry.rule_id == finding.rule_id
+        && entry.path.replace('\\', "/").trim_start_matches("./")
+            == finding.path.replace('\\', "/").trim_start_matches("./");
+    same_rule_and_path
+        && entry.fingerprint == make_fingerprint(&entry.rule_id, &entry.path, &entry.message)
+        && normalize_metrics(&entry.message) == normalize_metrics(&finding.message)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KaizenReport {
     pub findings: Vec<Finding>,
     pub baseline_count: usize,
     pub new_violations: usize,
     pub fixed_violations: usize,
+    /// Baseline entries with no corresponding current finding (full runs only).
+    #[serde(default)]
+    pub stale_baseline_entries: usize,
+    /// Scoped exceptions whose `expires` date has passed.
+    #[serde(default)]
+    pub expired_exceptions: usize,
     pub passed: bool,
     /// Internal rule count/correlation detail; never emitted in reports.
     #[serde(skip_serializing, default)]

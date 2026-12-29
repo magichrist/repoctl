@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::config::load::BASELINE_FILE;
 use crate::error::{RepoctlError, Result};
 pub use crate::model::Baseline;
-use crate::model::{BaselineEntry, Finding};
+use crate::model::{finding_matches_baseline_entry, BaselineEntry, Finding};
 
 pub struct BaselineDiff {
     pub new: Vec<Finding>,
@@ -147,17 +147,19 @@ pub fn refresh(root: &Path, findings: &[Finding]) -> Result<Baseline> {
                 continue;
             }
         }
+        let seen = old
+            .entries
+            .iter()
+            .find(|e| finding_matches_baseline_entry(finding, e))
+            .and_then(|e| first_seen.get(e.fingerprint.as_str()).copied())
+            .unwrap_or(today.as_str());
         entries.push(BaselineEntry {
             rule_id: finding.rule_id.clone(),
             fingerprint: finding.fingerprint.clone(),
             path: crate::policy::normalize_rel(&finding.path),
             severity: finding.severity,
             message: finding.message.clone(),
-            first_seen: first_seen
-                .get(finding.fingerprint.as_str())
-                .copied()
-                .unwrap_or(today.as_str())
-                .to_string(),
+            first_seen: seen.to_string(),
         });
     }
     sort_entries(&mut entries);
@@ -168,32 +170,74 @@ pub fn refresh(root: &Path, findings: &[Finding]) -> Result<Baseline> {
     })
 }
 
+fn matched_fingerprints(baseline: &Baseline, findings: &[Finding]) -> HashSet<String> {
+    let mut matched = HashSet::new();
+    for entry in &baseline.entries {
+        if findings
+            .iter()
+            .any(|f| finding_matches_baseline_entry(f, entry))
+        {
+            matched.insert(entry.fingerprint.clone());
+        }
+    }
+    matched
+}
+
+/// Remove only baseline entries confirmed fixed by `findings`, preserving
+/// grandfathered legacy fingerprints and `first_seen` dates for retained rows.
+/// Callers explicitly invoke `save` (via `prune_fixed`) to persist the result.
+pub fn prune_fixed_entries(baseline: &Baseline, findings: &[Finding]) -> Vec<BaselineEntry> {
+    let matched = matched_fingerprints(baseline, findings);
+    baseline
+        .entries
+        .iter()
+        .filter(|e| !matched.contains(e.fingerprint.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Prune fixed entries from `.repoctl/baseline.json` and return the removed rows.
+pub fn prune_fixed(root: &Path, findings: &[Finding]) -> Result<Vec<BaselineEntry>> {
+    let old = load(root)?;
+    let removed = prune_fixed_entries(&old, findings);
+    let fixed_fps: HashSet<&str> = removed.iter().map(|e| e.fingerprint.as_str()).collect();
+    let mut retained = Baseline {
+        version: 1,
+        generated_by: "repoctl".to_string(),
+        entries: old
+            .entries
+            .into_iter()
+            .filter(|e| !fixed_fps.contains(e.fingerprint.as_str()))
+            .collect(),
+    };
+    sort_entries(&mut retained.entries);
+    save(root, &retained)?;
+    Ok(removed)
+}
+
 /// Classify current findings against an existing baseline.
 pub fn diff(old: &Baseline, current: &[Finding]) -> BaselineDiff {
-    let old_fps: HashSet<&str> = old.entries.iter().map(|e| e.fingerprint.as_str()).collect();
-    let current_fps: HashSet<&str> = current.iter().map(|f| f.fingerprint.as_str()).collect();
+    let matched = matched_fingerprints(old, current);
     let new: Vec<Finding> = current
         .iter()
-        .filter(|f| !old_fps.contains(f.fingerprint.as_str()))
+        .filter(|f| {
+            !old.entries
+                .iter()
+                .any(|e| finding_matches_baseline_entry(f, e))
+        })
         .cloned()
         .collect();
-    let retained = current
-        .iter()
-        .filter(|f| old_fps.contains(f.fingerprint.as_str()))
-        .map(|f| f.fingerprint.as_str())
-        .collect::<HashSet<_>>()
-        .len();
     let mut fixed: Vec<BaselineEntry> = old
         .entries
         .iter()
-        .filter(|e| !current_fps.contains(e.fingerprint.as_str()))
+        .filter(|e| !matched.contains(e.fingerprint.as_str()))
         .cloned()
         .collect();
     fixed.sort_by(|a, b| (&a.rule_id, &a.fingerprint).cmp(&(&b.rule_id, &b.fingerprint)));
     BaselineDiff {
         new,
         fixed,
-        retained,
+        retained: matched.len(),
     }
 }
 

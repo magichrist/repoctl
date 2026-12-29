@@ -110,12 +110,14 @@ pub fn render_kaizen(
         OutputFormat::Human => {
             let mut out = String::new();
             out.push_str(&format!(
-                "Kaizen: {} (findings: {}, baseline: {}, new: {}, fixed: {}, rules evaluated: {})\n",
+                "Kaizen: {} (findings: {}, baseline: {}, new: {}, fixed: {}, stale baseline: {}, expired exceptions: {}, rules evaluated: {})\n",
                 status_word(report.passed),
                 report.findings.len(),
                 report.baseline_count,
                 report.new_violations,
                 report.fixed_violations,
+                report.stale_baseline_entries,
+                report.expired_exceptions,
                 report.rules_evaluated.len()
             ));
             if report.findings.is_empty() {

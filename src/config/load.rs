@@ -12,13 +12,13 @@ use serde_yaml::{Mapping, Value};
 use crate::config::migrate::{check_version, map_get, migrate_yaml_map};
 use crate::config::schema::{
     default_excludes, default_prohibited_files, AgentsConfig, ArchitecturePolicy, AutoOrPaths,
-    ComplexityPolicy, Config, DetectionConfig, DocumentationPolicy, GitPolicy, InvariantsPolicy,
-    KaizenPolicy, LanguagesSetting, PathsConfig, Policies, ProjectConfig, SecurityPolicy,
-    ToolSelection, ToolsConfig, WorkflowFile, WorkflowSettings, CONFIG_VERSION, POLICIES_VERSION,
-    WORKFLOW_VERSION,
+    ComplexityPolicy, Config, CustomTaskSpec, DetectionConfig, DocumentationPolicy, GitPolicy,
+    InvariantsPolicy, KaizenPolicy, LanguagesSetting, PathsConfig, Policies, ProjectConfig,
+    SecurityPolicy, ToolSelection, ToolsConfig, WorkflowFile, WorkflowSettings, CONFIG_VERSION,
+    POLICIES_VERSION, WORKFLOW_VERSION,
 };
 use crate::error::{Diagnostic, RepoctlError, Result};
-use crate::model::{Baseline, Language, ScopedException};
+use crate::model::{Baseline, Language, Requirement, ScopedException};
 
 pub const CONFIG_FILE: &str = "docs/config.yaml";
 pub const POLICIES_FILE: &str = "docs/policies.yaml";
@@ -35,6 +35,7 @@ const CONFIG_KEYS: &[&str] = &[
     "tools",
     "agents",
     "workflow",
+    "tasks",
     "exceptions",
 ];
 const PROJECT_KEYS: &[&str] = &["name", "languages"];
@@ -94,6 +95,19 @@ const KAIZEN_KEYS: &[&str] = &[
     "strict_on_commit",
 ];
 
+const CUSTOM_TASK_KEYS: &[&str] = &[
+    "id",
+    "label",
+    "kind",
+    "command",
+    "cwd",
+    "requirement",
+    "language",
+    "depends_on",
+    "env",
+    "timeout_secs",
+    "enabled",
+];
 const EXCEPTION_KEYS: &[&str] = &["rule_id", "path", "reason", "owner", "expires"];
 
 /// Prefer the committed `docs/` location; fall back to legacy `.repoctl/` files.
@@ -276,6 +290,7 @@ fn config_from_value(value: &Value, rel: &str) -> Result<Config> {
         tools: tools_config_from(map_get(map, "tools"), rel)?,
         agents: agents_config_from(map_get(map, "agents"), rel)?,
         workflow: workflow_config_from(map_get(map, "workflow"), rel)?,
+        tasks: custom_tasks_from(map_get(map, "tasks"), rel)?,
         exceptions: scoped_exceptions(map_get(map, "exceptions"), rel)?,
     })
 }
@@ -498,6 +513,70 @@ fn auto_or_paths(value: Option<&Value>) -> AutoOrPaths {
         ),
         _ => AutoOrPaths::default(),
     }
+}
+
+fn requirement_from(value: Option<&Value>) -> Requirement {
+    match value
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("required") => Requirement::Required,
+        Some("optional") => Requirement::Optional,
+        Some("unavailable") => Requirement::Unavailable,
+        _ => Requirement::Required,
+    }
+}
+
+fn custom_tasks_from(value: Option<&Value>, rel: &str) -> Result<Vec<CustomTaskSpec>> {
+    let Some(items) = value.and_then(Value::as_sequence) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(map) = item.as_mapping() else {
+            return Err(RepoctlError::Configuration(format!(
+                "{rel}: tasks entries must be mappings"
+            )));
+        };
+        let id = str_from(map_get(map, "id")).unwrap_or_default();
+        let command = str_list_from(map_get(map, "command")).unwrap_or_default();
+        if id.trim().is_empty() || command.is_empty() {
+            return Err(RepoctlError::Configuration(format!(
+                "{rel}: custom task requires non-empty 'id' and 'command'"
+            )));
+        }
+        let mut env = BTreeMap::new();
+        if let Some(Value::Mapping(entries)) = map_get(map, "env") {
+            for (k, v) in entries {
+                if let (Some(key), Some(val)) = (k.as_str(), v.as_str()) {
+                    env.insert(key.to_string(), val.to_string());
+                }
+            }
+        }
+        out.push(CustomTaskSpec {
+            id,
+            label: str_from(map_get(map, "label")).unwrap_or_default(),
+            kind: str_from(map_get(map, "kind")).unwrap_or_else(|| "custom".to_string()),
+            command,
+            cwd: str_from(map_get(map, "cwd")),
+            requirement: requirement_from(map_get(map, "requirement")),
+            language: match str_from(map_get(map, "language")) {
+                Some(text) => Some(
+                    normalize_language_name(&text)
+                        .parse::<Language>()
+                        .map_err(|e| RepoctlError::Configuration(format!("{rel}: {e}")))?,
+                ),
+                None => None,
+            },
+            depends_on: str_list_from(map_get(map, "depends_on")).unwrap_or_default(),
+            env,
+            timeout_secs: usize_from(map_get(map, "timeout_secs"), rel)?
+                .and_then(|v| u64::try_from(v).ok()),
+            enabled: bool_from(map_get(map, "enabled")).unwrap_or(true),
+        });
+    }
+    Ok(out)
 }
 
 fn scoped_exceptions(value: Option<&Value>, _rel: &str) -> Result<Vec<ScopedException>> {
@@ -757,23 +836,190 @@ fn check_exclude_pattern(text: &str) -> Option<String> {
     }
 }
 
-fn check_exceptions(value: Option<&Value>, rel: &str, out: &mut Vec<Diagnostic>) {
+fn validate_custom_tasks(value: Option<&Value>, rel: &str, out: &mut Vec<Diagnostic>) {
     let Some(Value::Sequence(items)) = value else {
+        if value.is_some() {
+            out.push(cfg_diag("tasks must be a list of task mappings", rel));
+        }
         return;
     };
+    let mut seen = std::collections::HashSet::new();
+    for item in items {
+        if let Some(map) = item.as_mapping() {
+            validate_custom_task_map(map, &mut seen, rel, out);
+        } else {
+            out.push(cfg_diag("custom task entry must be a mapping", rel));
+        }
+    }
+}
+
+fn validate_custom_task_map(
+    map: &Mapping,
+    seen: &mut std::collections::HashSet<String>,
+    rel: &str,
+    out: &mut Vec<Diagnostic>,
+) {
+    check_unknown_fields(map, CUSTOM_TASK_KEYS, rel, out);
+    let Some(id) = str_from(map_get(map, "id")).filter(|s| valid_task_name(s)) else {
+        out.push(cfg_diag(
+            "custom task requires a valid 'id' (alphanumeric, '-', '_')",
+            rel,
+        ));
+        return;
+    };
+    if !seen.insert(id) {
+        out.push(cfg_diag("duplicate custom task id", rel));
+    }
+    validate_custom_task_command(map_get(map, "command"), rel, out);
+    if let Some(cwd) = str_from(map_get(map, "cwd")) {
+        let path = Path::new(&cwd);
+        if path.is_absolute()
+            || cwd.contains('\\')
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            out.push(cfg_diag(
+                format!("custom task cwd '{cwd}' must be a relative path inside the project root"),
+                rel,
+            ));
+        }
+    }
+    validate_custom_task_options(map, rel, out);
+}
+
+fn validate_custom_task_command(value: Option<&Value>, rel: &str, out: &mut Vec<Diagnostic>) {
+    let Some(Value::Sequence(argv)) = value else {
+        out.push(cfg_diag(
+            "custom task requires a non-empty 'command' list",
+            rel,
+        ));
+        return;
+    };
+    if argv.is_empty() {
+        out.push(cfg_diag(
+            "custom task requires a non-empty 'command' list",
+            rel,
+        ));
+        return;
+    }
+    if argv.iter().any(|arg| arg.as_str().is_none()) {
+        out.push(cfg_diag(
+            "custom task 'command' arguments must be strings",
+            rel,
+        ));
+    }
+    if argv
+        .first()
+        .and_then(Value::as_str)
+        .map_or(true, str::is_empty)
+    {
+        out.push(cfg_diag(
+            "custom task 'command' requires an executable",
+            rel,
+        ));
+    }
+}
+
+fn validate_custom_task_options(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) {
+    if let Some(kind) = str_from(map_get(map, "kind")) {
+        if !valid_task_name(&kind) {
+            out.push(cfg_diag(format!("invalid custom task kind '{kind}'"), rel));
+        }
+    }
+    if let Some(req) = str_from(map_get(map, "requirement")) {
+        if !matches!(
+            req.to_ascii_lowercase().as_str(),
+            "required" | "optional" | "unavailable"
+        ) {
+            out.push(cfg_diag(
+                format!("invalid custom task requirement '{req}'"),
+                rel,
+            ));
+        }
+    }
+    if let Some(lang) = str_from(map_get(map, "language")) {
+        if let Some(message) = check_language_name(&lang) {
+            out.push(cfg_diag(message, rel));
+        }
+    }
+    for dep in str_list_from(map_get(map, "depends_on")).unwrap_or_default() {
+        if !valid_task_name(&dep) {
+            out.push(cfg_diag(
+                format!("invalid custom task dependency '{dep}'"),
+                rel,
+            ));
+        }
+    }
+    if let Some(Value::Number(n)) = map_get(map, "timeout_secs") {
+        if n.as_u64().map_or(true, |v| v == 0) {
+            out.push(cfg_diag(
+                "custom task 'timeout_secs' must be a positive integer",
+                rel,
+            ));
+        }
+    }
+}
+
+fn check_exceptions(value: Option<&Value>, rel: &str, out: &mut Vec<Diagnostic>) {
+    let Some(Value::Sequence(items)) = value else {
+        if value.is_some() {
+            out.push(cfg_diag("exceptions must be a list of mappings", rel));
+        }
+        return;
+    };
+    let mut seen = std::collections::HashSet::new();
     for item in items {
         let Some(map) = item.as_mapping() else {
             out.push(cfg_diag("exception entry must be a mapping", rel));
             continue;
         };
         check_unknown_fields(map, EXCEPTION_KEYS, rel, out);
-        for required in ["rule_id", "reason", "owner"] {
+        for required in ["rule_id", "path", "reason", "owner"] {
             match map_get(map, required).and_then(Value::as_str) {
                 Some(s) if !s.trim().is_empty() => {}
                 _ => out.push(cfg_diag(
                     format!("exception missing required field '{required}'"),
                     rel,
                 )),
+            }
+        }
+        let rule_id = str_from(map_get(map, "rule_id")).unwrap_or_default();
+        let path = str_from(map_get(map, "path")).unwrap_or_default();
+        if !rule_id.trim().is_empty() && !path.trim().is_empty() {
+            if !seen.insert((rule_id.clone(), path.clone())) {
+                out.push(cfg_diag(
+                    format!("duplicate exception for rule '{rule_id}' and path '{path}'"),
+                    rel,
+                ));
+            }
+            if rule_id != "*" && crate::kaizen::registry::rule(&rule_id).is_none() {
+                out.push(cfg_diag(
+                    format!("exception references unknown rule '{rule_id}'"),
+                    rel,
+                ));
+            }
+            if !crate::project::scanner::valid_exclude_pattern(&path) {
+                out.push(cfg_diag(
+                    format!("invalid exception path pattern '{path}'"),
+                    rel,
+                ));
+            }
+        }
+        if let Some(expires) = str_from(map_get(map, "expires")) {
+            if chrono::NaiveDate::parse_from_str(expires.trim(), "%Y-%m-%d").is_err() {
+                out.push(cfg_diag(
+                    format!("invalid exception expiry '{expires}' (expected YYYY-MM-DD)"),
+                    rel,
+                ));
+            } else if crate::policy::is_expired(Some(&expires)) {
+                let mut diag = cfg_diag(
+                    format!("exception for rule '{rule_id}' on '{path}' expired on {expires}"),
+                    rel,
+                );
+                diag.severity = crate::error::Severity::Info;
+                diag.skipped = true;
+                out.push(diag);
             }
         }
     }
@@ -787,6 +1033,7 @@ fn validate_config_value(map: &Mapping, rel: &str, out: &mut Vec<Diagnostic>) {
     check_section(map, "paths", PATHS_KEYS, rel, out);
     check_section(map, "agents", AGENTS_KEYS, rel, out);
     check_section(map, "workflow", WORKFLOW_SETTINGS_KEYS, rel, out);
+    validate_custom_tasks(map_get(map, "tasks"), rel, out);
     check_exceptions(map_get(map, "exceptions"), rel, out);
 
     if let Some(Value::Mapping(tools)) = map_get(map, "tools") {
@@ -926,7 +1173,14 @@ fn validate_baseline_file(root: &Path, out: &mut Vec<Diagnostic>) {
         out.push(cfg_diag("baseline entries do not match the v1 schema", rel));
         return;
     };
+    let mut seen_fps = std::collections::HashSet::new();
     for entry in &baseline.entries {
+        if !seen_fps.insert(&entry.fingerprint) {
+            out.push(cfg_diag(
+                format!("duplicate baseline fingerprint '{}'", entry.fingerprint),
+                rel,
+            ));
+        }
         let valid_fingerprint = entry.fingerprint.len() == 32
             && entry.fingerprint.chars().all(|c| c.is_ascii_hexdigit());
         if !valid_fingerprint {

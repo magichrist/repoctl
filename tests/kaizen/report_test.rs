@@ -24,6 +24,8 @@ fn sample_report() -> KaizenReport {
         baseline_count: 0,
         new_violations: 1,
         fixed_violations: 0,
+        stale_baseline_entries: 0,
+        expired_exceptions: 0,
         passed: false,
         rules_evaluated: vec!["KZN-STR-001".to_string(), "KZN-SEC-001".to_string()],
     }
@@ -65,6 +67,8 @@ fn format_kaizen_report_passes_when_empty() {
         baseline_count: 0,
         new_violations: 0,
         fixed_violations: 0,
+        stale_baseline_entries: 0,
+        expired_exceptions: 0,
         passed: true,
         rules_evaluated: vec![],
     };

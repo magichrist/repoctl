@@ -12,7 +12,7 @@
 - Never silently skip missing required tools; report skipped checks honestly.
 
 ## Before completion
-0. Run `repoctl commit-gate -m "<type(scope): subject>"` — the single local gate that runs format, lint, typecheck, test, doc-test, build, secrets, policies, and Kaizen for the detected languages before pushing.
+0. Run `repoctl commit-gate -m "<type(scope): subject>"` — the single local gate that runs format, lint, typecheck, test, doc-test, build, secrets, policies, and Kaizen for the detected languages before pushing. Add `--commit` (with `-m`) to have the gate create the commit via `git commit -m` only when every check passed with no skips or failures; this is explicit opt-in, never automatic.
 1. Run focused tests (`repoctl test --all` or your repo's test command).
 2. Run `repoctl check` and `repoctl commit-gate -m "<message>"`.
 3. Inspect the complete Git diff.

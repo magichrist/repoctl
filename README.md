@@ -19,11 +19,15 @@ repoctl check
 repoctl test --changed
 repoctl verify
 repoctl commit-gate -m "feat: add example"
+repoctl commit-gate --commit -m "feat: add example"   # explicit opt-in commit after all checks pass
+repoctl kaizen --prune-fixed
+repoctl hooks install
 repoctl agent
 ```
 
 Configuration lives in `.repoctl/` (`config.yaml`, `policies.yaml`, `baseline.json`, and optional
-`workflows/default.yaml`). Global flags: `--format human|json|sarif`, `--quiet`, `--verbose`,
+`workflows/default.yaml`); `docs/config.yaml` may also declare custom `tasks:` executed by the
+safe runner. Global flags: `--format human|json|sarif`, `--quiet`, `--verbose`,
 `--no-color`, `--root <path>`. CI template: `templates/ci/repoctl.yml`.
 
 Pushing a `v*` tag triggers `.github/workflows/release.yml`: it verifies, builds ARM64 Linux/macOS

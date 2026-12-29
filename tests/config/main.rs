@@ -336,3 +336,142 @@ fn malformed_yaml_and_baseline_json_report_cfg002() {
         vec![".repoctl/baseline.json", ".repoctl/config.yaml"]
     );
 }
+
+#[test]
+fn custom_tasks_load_and_validate_strictly() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "docs/config.yaml",
+        r#"version: 1
+tasks:
+  - id: docs-check
+    label: Docs check
+    kind: docs
+    command: ["python3", "-m", "check_docs"]
+    cwd: docs
+    requirement: optional
+    depends_on: ["precheck"]
+    env:
+      CI: "1"
+    timeout_secs: 60
+  - id: precheck
+    command: ["true"]
+"#,
+    );
+    assert!(
+        validate_config(root).is_empty(),
+        "{:?}",
+        validate_config(root)
+    );
+    let config = load_config(root).unwrap();
+    assert_eq!(config.tasks.len(), 2);
+    assert_eq!(config.tasks[0].id, "docs-check");
+    assert_eq!(config.tasks[0].command, vec!["python3", "-m", "check_docs"]);
+    assert_eq!(config.tasks[0].cwd.as_deref(), Some("docs"));
+    assert_eq!(config.tasks[0].depends_on, vec!["precheck"]);
+    assert_eq!(config.tasks[0].env.get("CI").map(String::as_str), Some("1"));
+    assert_eq!(config.tasks[0].timeout_secs, Some(60));
+
+    write(
+        root,
+        "docs/config.yaml",
+        r#"version: 1
+tasks:
+  - id: bad task!
+    command: []
+    cwd: ../escape
+    requirement: bogus
+    timeout_secs: 0
+    unknown_field: true
+  - id: bad_task
+    command: []
+    cwd: ../escape
+    requirement: bogus
+    timeout_secs: 0
+    unknown_field: true
+  - id: bad_task
+    command: ["true"]
+  - id: another_task
+    command: ["sh", "-c", "echo hi"]
+"#,
+    );
+    let diagnostics = validate_config(root);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert!(messages.iter().any(|m| m.contains("valid 'id'")));
+    assert!(messages.iter().any(|m| m.contains("non-empty 'command'")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("escapes the project root") || m.contains("relative path inside")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("invalid custom task requirement")));
+    assert!(messages.iter().any(|m| m.contains("positive integer")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("unknown field 'unknown_field'")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("duplicate custom task id")));
+    assert!(load_config(root).is_err());
+}
+
+#[test]
+fn exception_lifecycle_validates_owner_path_rule_and_expiry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "docs/policies.yaml",
+        r#"version: 1
+exceptions:
+  - rule_id: KZN-SRC-002
+    path: src/*.rs
+    reason: legacy
+    owner: alice
+    expires: "2020-01-01"
+  - rule_id: KZN-NOPE-999
+    path: src/*.rs
+    reason: typo
+    owner: bob
+  - rule_id: KZN-SRC-001
+    path: src/*.rs
+    reason: bad date
+    owner: bob
+    expires: "yesterday"
+  - rule_id: KZN-SRC-001
+    reason: missing path field
+    owner: bob
+  - rule_id: KZN-STR-001
+    path: docs/*.md
+    reason: dup one
+    owner: bob
+  - rule_id: KZN-STR-001
+    path: docs/*.md
+    reason: dup two
+    owner: bob
+"#,
+    );
+    let diagnostics = validate_config(root);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert!(messages.iter().any(|m| m.contains("expired on 2020-01-01")));
+    assert!(diagnostics
+        .iter()
+        .any(|d| d.message.contains("expired on 2020-01-01")
+            && d.severity == repoctl::error::Severity::Info
+            && d.skipped));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("unknown rule 'KZN-NOPE-999'")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("invalid exception expiry 'yesterday'")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("missing required field 'path'")));
+    assert!(messages
+        .iter()
+        .any(|m| m.contains("duplicate exception for rule 'KZN-STR-001'")));
+    assert!(load_policies(root).is_ok());
+}

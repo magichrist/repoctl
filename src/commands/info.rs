@@ -7,8 +7,9 @@ use crate::agent::{context as agent_context, report as agent_report};
 use crate::commands::{emit, emit_error, finish_run, run_exit_code, show_run, Context};
 use crate::config::load;
 use crate::error::{Result, EXIT_OK, EXIT_POLICY, EXIT_TOOL_MISSING};
-use crate::kaizen::{baseline, ratchet};
+use crate::kaizen::{baseline, ratchet, registry};
 use crate::model::{findings_to_diagnostics, Baseline, OutputFormat, TaskKind, ToolStatus};
+use crate::policy::{is_expired, path_matches_glob};
 
 #[derive(Debug, Serialize)]
 pub struct InspectReport<'a> {
@@ -142,6 +143,8 @@ pub fn doctor(ctx: &Context, format: OutputFormat, quiet: bool, no_color: bool) 
 pub fn kaizen(
     ctx: &Context,
     refresh: bool,
+    prune_fixed: bool,
+    explain: Option<&str>,
     strict: bool,
     changed_only: bool,
     format: OutputFormat,
@@ -154,6 +157,13 @@ pub fn kaizen(
     } else {
         None
     };
+
+    if let Some(fingerprint) = explain {
+        return explain_fingerprint(ctx, fingerprint, changed.as_deref(), format, quiet);
+    }
+    if prune_fixed {
+        return prune_baseline(ctx, format, verbose, quiet);
+    }
 
     if refresh {
         let findings = ratchet::collect_findings(
@@ -351,4 +361,175 @@ pub fn findings_as_diagnostics(
     report: &crate::model::KaizenReport,
 ) -> Vec<crate::error::Diagnostic> {
     findings_to_diagnostics(&report.findings, !report.passed)
+}
+
+fn prune_baseline(ctx: &Context, format: OutputFormat, verbose: bool, quiet: bool) -> Result<i32> {
+    let before = load::load_baseline(&ctx.root)?;
+    let findings =
+        ratchet::collect_findings(&ctx.root, &ctx.project, &ctx.config, &ctx.policies, None);
+    let removed = baseline::prune_fixed(&ctx.root, &findings)?;
+    let retained = before.entries.len() - removed.len();
+    match format {
+        OutputFormat::Json => {
+            #[derive(Serialize)]
+            struct PruneReport {
+                before: usize,
+                retained: usize,
+                removed: usize,
+                removed_entries: Vec<String>,
+            }
+            emit(
+                serde_json::to_string_pretty(&PruneReport {
+                    before: before.entries.len(),
+                    retained,
+                    removed: removed.len(),
+                    removed_entries: removed
+                        .iter()
+                        .map(|e| format!("{}: {}", e.path, e.message))
+                        .collect(),
+                })
+                .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?,
+                quiet,
+            );
+        }
+        _ => {
+            emit(
+                format!(
+                    "Baseline pruned: {} entries (removed {}, retained {})",
+                    before.entries.len(),
+                    removed.len(),
+                    retained
+                ),
+                quiet,
+            );
+            if verbose {
+                for entry in &removed {
+                    emit(format!("  - {} {}", entry.path, entry.message), quiet);
+                }
+            }
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+fn explain_fingerprint(
+    ctx: &Context,
+    fingerprint: &str,
+    changed: Option<&[String]>,
+    format: OutputFormat,
+    quiet: bool,
+) -> Result<i32> {
+    let stored = load::load_baseline(&ctx.root)?;
+    let findings =
+        ratchet::collect_findings(&ctx.root, &ctx.project, &ctx.config, &ctx.policies, changed);
+    let matching = findings.iter().find(|f| {
+        let (stable, legacy) = f.fingerprint_keys();
+        stable == fingerprint
+            || legacy == fingerprint
+            || stored.entries.iter().any(|e| {
+                e.fingerprint == fingerprint && crate::model::finding_matches_baseline_entry(f, e)
+            })
+    });
+    let baseline_entry = stored.entries.iter().find(|e| e.fingerprint == fingerprint);
+    let exceptions: Vec<_> = ctx
+        .config
+        .exceptions
+        .iter()
+        .chain(ctx.policies.exceptions.iter())
+        .collect();
+    let exception = matching.and_then(|f| {
+        exceptions.iter().copied().find(|exc| {
+            (exc.rule_id == "*" || exc.rule_id == f.rule_id)
+                && path_matches_glob(&exc.path, &f.path)
+        })
+    });
+
+    let rule = matching
+        .and_then(|f| registry::rule(&f.rule_id))
+        .or_else(|| baseline_entry.and_then(|e| registry::rule(&e.rule_id)));
+    let state = if matching.is_some() {
+        "active"
+    } else if baseline_entry.is_some() {
+        "fixed"
+    } else {
+        "unknown"
+    };
+    match format {
+        OutputFormat::Json => {
+            #[derive(Serialize)]
+            struct ExplainReport<'a> {
+                fingerprint: &'a str,
+                state: &'a str,
+                rule_id: Option<String>,
+                path: Option<String>,
+                message: Option<String>,
+                baseline_status: Option<String>,
+                first_seen: Option<String>,
+                exception: Option<String>,
+                exception_expired: bool,
+                rationale: Option<String>,
+                remediation: Option<String>,
+            }
+            emit(
+                serde_json::to_string_pretty(&ExplainReport {
+                    fingerprint,
+                    state,
+                    rule_id: rule.map(|r| r.id.to_string()),
+                    path: matching
+                        .map(|f| f.path.clone())
+                        .or_else(|| baseline_entry.map(|e| e.path.clone())),
+                    message: matching
+                        .map(|f| f.message.clone())
+                        .or_else(|| baseline_entry.map(|e| e.message.clone())),
+                    baseline_status: matching.map(|f| f.baseline_status.as_str().to_string()),
+                    first_seen: baseline_entry.map(|e| e.first_seen.clone()),
+                    exception: exception.map(|e| format!("{} (owner: {})", e.reason, e.owner)),
+                    exception_expired: exception
+                        .map(|e| is_expired(e.expires.as_deref()))
+                        .unwrap_or(false),
+                    rationale: rule.map(|r| r.explanation.to_string()),
+                    remediation: rule.map(|r| r.remediation.to_string()),
+                })
+                .map_err(|e| crate::error::RepoctlError::Internal(e.to_string()))?,
+                quiet,
+            );
+        }
+        _ => {
+            let mut lines = vec![format!("Fingerprint: {fingerprint} ({state})")];
+            if let Some(f) = matching {
+                lines.push(format!("  rule: {} | path: {}", f.rule_id, f.path));
+                lines.push(format!("  message: {}", f.message));
+                lines.push(format!("  baseline status: {}", f.baseline_status.as_str()));
+                lines.push(format!("  canonical key: {}", f.fingerprint));
+                lines.push(format!("  legacy key: {}", f.legacy_fingerprint()));
+            }
+            if let Some(entry) = baseline_entry {
+                lines.push(format!("  baseline first seen: {}", entry.first_seen));
+                if matching.is_none() {
+                    lines.push(format!("  rule: {} | path: {}", entry.rule_id, entry.path));
+                    lines.push(format!("  baseline message: {}", entry.message));
+                }
+            }
+            if let Some(rule) = rule {
+                lines.push(format!("  rationale: {}", rule.explanation));
+                lines.push(format!("  remediation: {}", rule.remediation));
+            }
+            if let Some(exc) = exception {
+                lines.push(format!(
+                    "  exception: {} (owner: {}{})",
+                    exc.reason,
+                    exc.owner,
+                    exc.expires
+                        .as_deref()
+                        .map(|d| format!(", expires: {d}"))
+                        .unwrap_or_default()
+                ));
+                if is_expired(exc.expires.as_deref()) {
+                    lines.push("  exception is expired and no longer applied".to_string());
+                }
+            }
+            emit(lines.join("\n"), quiet);
+        }
+    }
+    Ok(EXIT_OK)
 }

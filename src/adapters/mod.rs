@@ -1,6 +1,7 @@
 //! Language adapters. Each module exposes `tools()` and `tasks()` with the
 //! same signature so the dispatcher can compose a plan for mixed repositories.
 
+pub mod custom;
 pub mod javascript;
 pub mod python;
 pub mod rust;
@@ -53,6 +54,7 @@ pub fn tasks(project: &Project, config: &Config) -> Vec<Task> {
             }
         }
     }
+    all.append(&mut custom::tasks(config));
     dedup_tasks(all)
 }
 

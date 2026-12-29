@@ -111,6 +111,7 @@ fn build_config(detected: &[Language]) -> Config {
         tools,
         agents: Default::default(),
         workflow: Default::default(),
+        tasks: Vec::new(),
         exceptions: Vec::new(),
     }
 }
@@ -326,9 +327,10 @@ pub(crate) fn write_agents_skill_md(ctx: &InitContext<'_>) -> Result<String> {
         "- `repoctl test [--changed|--all]` — run tests".to_string(),
         "- `repoctl build` — build detected targets".to_string(),
         "- `repoctl verify` — full verification gate".to_string(),
-        "- `repoctl commit-gate -m <msg>` — validate pending changes".to_string(),
-        "- `repoctl kaizen [--refresh]` — quality/hygiene ratchet".to_string(),
+        "- `repoctl commit-gate -m <msg> [--commit]` — validate pending changes; `--commit` creates the commit only when every check passes".to_string(),
+        "- `repoctl kaizen [--refresh|--prune-fixed|--explain <fp>]` — quality/hygiene ratchet".to_string(),
         "- `repoctl agent [--validate|--report]` — agent context packet".to_string(),
+        "- `repoctl hooks install|status|uninstall` — opt-in local Git hooks".to_string(),
         "- `repoctl release` — release readiness (no publish)".to_string(),
         String::new(),
         "## Workflow".to_string(),

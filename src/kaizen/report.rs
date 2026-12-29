@@ -9,10 +9,12 @@ pub fn format_kaizen_report(report: &KaizenReport, verbose: bool) -> String {
         if report.passed { "PASS" } else { "FAIL" }
     ));
     lines.push(format!(
-        "new: {} | baseline: {} | fixed: {} | findings: {} | rules evaluated: {}",
+        "new: {} | baseline: {} | fixed: {} | stale baseline: {} | expired exceptions: {} | findings: {} | rules evaluated: {}",
         report.new_violations,
         report.baseline_count,
         report.fixed_violations,
+        report.stale_baseline_entries,
+        report.expired_exceptions,
         report.findings.len(),
         report.rules_evaluated.len()
     ));

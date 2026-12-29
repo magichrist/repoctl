@@ -428,7 +428,9 @@ pub(crate) fn rule_finding(
         normalize_rel(path),
         message,
     );
-    finding.line = line;
+    if let Some(line) = line {
+        finding = finding.with_line(line);
+    }
     if let Some(rule) = crate::kaizen::registry::rule(rule_id) {
         finding.category = rule.category;
         finding.severity = rule.severity;

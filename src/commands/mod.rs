@@ -2,6 +2,7 @@
 //! Kaizen, Git, agent, and reporting into the flat public CLI.
 
 pub mod gates;
+pub mod hooks;
 pub mod info;
 pub mod init;
 
@@ -178,6 +179,7 @@ fn run_command(cli: Cli, format: OutputFormat) -> Result<i32> {
             &ctx(root)?,
             args.message.as_deref(),
             args.allow_new_violations,
+            args.commit,
             format,
             verbose,
             quiet,
@@ -186,6 +188,8 @@ fn run_command(cli: Cli, format: OutputFormat) -> Result<i32> {
         Command::Kaizen(args) => info::kaizen(
             &ctx(root)?,
             args.refresh,
+            args.prune_fixed,
+            args.explain.as_deref(),
             args.strict,
             args.changed,
             format,
@@ -210,6 +214,15 @@ fn run_command(cli: Cli, format: OutputFormat) -> Result<i32> {
             quiet,
             no_color,
         ),
+        Command::Hooks(args) => {
+            use crate::cli::HooksCommand;
+            let action = match args.command {
+                HooksCommand::Install(opts) => hooks::HooksAction::Install { force: opts.force },
+                HooksCommand::Status => hooks::HooksAction::Status,
+                HooksCommand::Uninstall => hooks::HooksAction::Uninstall,
+            };
+            hooks::hooks(&ctx(root)?, action, format, quiet)
+        }
     }
 }
 

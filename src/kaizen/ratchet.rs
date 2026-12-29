@@ -1,11 +1,14 @@
 //! Kaizen ratchet: baseline comparison, scoped exceptions, and gate decision.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::config::schema::{Config, Policies};
 use crate::error::{Result, Severity};
-use crate::model::{Baseline, BaselineStatus, Finding, KaizenReport, Project, ScopedException};
+use crate::model::{
+    finding_matches_baseline_entry, Baseline, BaselineStatus, Finding, KaizenReport, Project,
+    ScopedException,
+};
 
 use crate::kaizen::{baseline, registry};
 use crate::policy::{self, is_expired, path_matches_glob};
@@ -17,16 +20,15 @@ pub fn apply(
     policies: &Policies,
     exceptions: &[ScopedException],
 ) -> KaizenReport {
-    let baseline_fps: HashSet<&str> = baseline
-        .entries
-        .iter()
-        .map(|e| e.fingerprint.as_str())
-        .collect();
     let all_exceptions: Vec<&ScopedException> = exceptions
         .iter()
         .chain(policies.exceptions.iter())
         .collect();
 
+    let expired_exceptions = all_exceptions
+        .iter()
+        .filter(|exc| is_expired(exc.expires.as_deref()))
+        .count();
     let mut evaluated: Vec<Finding> = findings
         .into_iter()
         .map(|mut f| {
@@ -39,9 +41,13 @@ pub fn apply(
             let always_fail = !f.baseline_eligible
                 || f.severity == Severity::Critical
                 || rule.is_some_and(|r| r.critical || !r.baseline_eligible);
+            let baselined = baseline
+                .entries
+                .iter()
+                .any(|e| finding_matches_baseline_entry(&f, e));
             f.baseline_status = if always_fail {
                 BaselineStatus::AlwaysFail
-            } else if baseline_fps.contains(f.fingerprint.as_str()) {
+            } else if baselined {
                 BaselineStatus::Baseline
             } else {
                 BaselineStatus::New
@@ -51,11 +57,14 @@ pub fn apply(
         .collect();
     evaluated = policy::dedup_findings(evaluated);
 
-    let current_fps: HashSet<&str> = evaluated.iter().map(|f| f.fingerprint.as_str()).collect();
     let fixed_violations = baseline
         .entries
         .iter()
-        .filter(|e| !current_fps.contains(e.fingerprint.as_str()))
+        .filter(|e| {
+            !evaluated
+                .iter()
+                .any(|f| finding_matches_baseline_entry(f, e))
+        })
         .count();
     let baseline_count = evaluated
         .iter()
@@ -89,6 +98,8 @@ pub fn apply(
         baseline_count,
         new_violations,
         fixed_violations,
+        stale_baseline_entries: fixed_violations,
+        expired_exceptions,
         passed,
         rules_evaluated: rules_evaluated.into_iter().collect(),
     }
@@ -106,7 +117,11 @@ pub fn evaluate(
     let findings = collect_findings(root, project, config, policies, changed);
     let mut exceptions = config.exceptions.clone();
     exceptions.extend(policies.exceptions.clone());
-    Ok(apply(findings, &baseline, policies, &exceptions))
+    let mut report = apply(findings, &baseline, policies, &exceptions);
+    if changed.is_some() {
+        report.stale_baseline_entries = 0;
+    }
+    Ok(report)
 }
 
 /// Collect all policy findings for a project and annotate scoped exceptions.

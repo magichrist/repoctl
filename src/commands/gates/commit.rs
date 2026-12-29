@@ -3,12 +3,15 @@
 use crate::commands::gates::shared::{
     findings_as_diagnostics, reported_only_diagnostics, run_task_list, select_test_tasks,
 };
-use crate::commands::{emit, finish_run, show_run, synthetic_result, Context};
-use crate::error::{Diagnostic, Result, Severity, EXIT_OK};
+use crate::commands::{emit, emit_error, finish_run, show_run, synthetic_result, Context};
+use crate::error::{
+    Diagnostic, RepoctlError, Result, Severity, EXIT_OK, EXIT_POLICY, EXIT_TOOL_EXECUTION,
+};
 use crate::git;
 use crate::kaizen::ratchet;
 use crate::model::{
-    findings_to_diagnostics, OutputFormat, Requirement, RunStatus, Task, TaskKind, TaskStatus,
+    findings_to_diagnostics, OutputFormat, Requirement, RunReport, RunStatus, Task, TaskKind,
+    TaskStatus,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -16,6 +19,7 @@ pub fn commit_gate(
     ctx: &Context,
     message: Option<&str>,
     allow_new_violations: bool,
+    commit: bool,
     format: OutputFormat,
     verbose: bool,
     quiet: bool,
@@ -186,7 +190,68 @@ pub fn commit_gate(
     if code != EXIT_OK {
         report.status = RunStatus::Failed;
     }
+    if commit {
+        return commit_if_authorized(ctx, &report, code, message);
+    }
     Ok(code)
+}
+
+/// Explicitly opt-in commit: only invoked by `commit-gate --commit -m "..."`.
+///
+/// Refuses to create a commit unless every check passed with no failures,
+/// cancellations, skipped checks, or blocking diagnostics, and staged changes
+/// exist. Uses an argument array (`git commit -m <message>`); never a shell.
+fn commit_if_authorized(
+    ctx: &Context,
+    report: &RunReport,
+    code: i32,
+    message: Option<&str>,
+) -> Result<i32> {
+    let all_passed = code == EXIT_OK
+        && report.status == RunStatus::Passed
+        && report.summary.failed == 0
+        && report.summary.skipped == 0
+        && report.summary.cancelled == 0
+        && !report.diagnostics.iter().any(|d| !d.skipped);
+    if !all_passed {
+        emit_error(
+            "commit-gate --commit: refused; all checks must pass with no skipped, failed, or cancelled tasks".to_string(),
+        );
+        return Ok(EXIT_POLICY);
+    }
+    let Some(message) = message.filter(|m| !m.trim().is_empty()) else {
+        emit_error("commit-gate --commit: refused; a commit message is required".to_string());
+        return Ok(EXIT_POLICY);
+    };
+    let staged = std::process::Command::new("git")
+        .current_dir(&ctx.root)
+        .args(["diff", "--cached", "--quiet"])
+        .status()?;
+    if staged.code() == Some(0) {
+        emit_error("commit-gate --commit: refused; no staged changes to commit".to_string());
+        return Ok(EXIT_POLICY);
+    }
+    if staged.code() != Some(1) {
+        return Err(RepoctlError::ToolFailure(
+            "git diff --cached --quiet failed".into(),
+        ));
+    }
+    let output = std::process::Command::new("git")
+        .current_dir(&ctx.root)
+        .args(["commit", "-m", message])
+        .output()?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        emit_error(format!("commit-gate --commit: git commit failed: {detail}"));
+        return Ok(EXIT_TOOL_EXECUTION);
+    }
+    let head = git::run_git(&ctx.root, &["rev-parse", "--short", "HEAD"])
+        .unwrap_or_else(|_| "unknown".to_string());
+    emit(
+        format!("commit-gate --commit: created commit {}", head.trim()),
+        false,
+    );
+    Ok(EXIT_OK)
 }
 
 /// Quality tasks built from the canonical adapters for every detected language
@@ -205,6 +270,7 @@ fn local_ci_tasks(ctx: &Context) -> Vec<Task> {
                     | TaskKind::UnitTests
                     | TaskKind::IntegrationTests
                     | TaskKind::Build
+                    | TaskKind::Custom(_)
             )
         })
         .collect();

@@ -39,6 +39,10 @@ path = "tests/cli/smoke.rs"
 name = "fixtures"
 path = "tests/cli/fixtures.rs"
 
+[[test]]
+name = "new_features"
+path = "tests/cli/new_features.rs"
+
 [profile.release]
 lto = "thin"
 strip = true

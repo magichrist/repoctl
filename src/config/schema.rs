@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::model::{Language, ScopedException};
+use crate::model::{Language, Requirement, ScopedException};
 
 pub const CONFIG_VERSION: u32 = 1;
 pub const POLICIES_VERSION: u32 = 1;
@@ -237,6 +237,44 @@ impl Default for WorkflowSettings {
     }
 }
 
+/// A declarative, user-defined task merged with adapter-generated tasks.
+///
+/// Commands are always argument arrays (never shell strings); `cwd` is resolved
+/// inside the project root by the execution runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomTaskSpec {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub command: Vec<String>,
+    pub cwd: Option<String>,
+    pub requirement: Requirement,
+    pub language: Option<Language>,
+    pub depends_on: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub timeout_secs: Option<u64>,
+    pub enabled: bool,
+}
+
+impl Default for CustomTaskSpec {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            kind: String::new(),
+            command: Vec::new(),
+            cwd: None,
+            requirement: Requirement::Required,
+            language: None,
+            depends_on: Vec::new(),
+            env: BTreeMap::new(),
+            timeout_secs: None,
+            enabled: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -247,6 +285,8 @@ pub struct Config {
     pub tools: ToolsConfig,
     pub agents: AgentsConfig,
     pub workflow: WorkflowSettings,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<CustomTaskSpec>,
     pub exceptions: Vec<ScopedException>,
 }
 
@@ -260,6 +300,7 @@ impl Default for Config {
             tools: ToolsConfig::default(),
             agents: AgentsConfig::default(),
             workflow: WorkflowSettings::default(),
+            tasks: Vec::new(),
             exceptions: Vec::new(),
         }
     }

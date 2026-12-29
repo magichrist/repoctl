@@ -179,6 +179,8 @@ pub fn sample_kaizen(passed: bool) -> KaizenReport {
         baseline_count: 1,
         new_violations: 0,
         fixed_violations: 0,
+        stale_baseline_entries: 0,
+        expired_exceptions: 0,
         passed,
         rules_evaluated: vec!["KZN001".to_string()],
     }
@@ -496,6 +498,8 @@ fn validation_catches_failing_kaizen_and_lists_skipped_tasks() {
         baseline_count: 1,
         new_violations: 0,
         fixed_violations: 0,
+        stale_baseline_entries: 0,
+        expired_exceptions: 0,
         passed: true,
         rules_evaluated: vec![],
     };

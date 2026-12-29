@@ -58,6 +58,7 @@ pub fn init(
         tools: Default::default(),
         agents: Default::default(),
         workflow: Default::default(),
+        tasks: Vec::new(),
         exceptions: Vec::new(),
     };
     let project = project::detect(root, &detect_config)?;
