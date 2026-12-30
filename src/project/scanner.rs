@@ -422,6 +422,36 @@ fn parse_ignore_line(line: &str) -> Option<IgnoreRule> {
     })
 }
 
+/// Whether a repository-relative path is ignored by root or nested `.gitignore`
+/// files under `root`. Supports negation patterns (`!`) in later rules.
+pub fn is_gitignored_path(root: &Path, rel: &str, is_dir: bool) -> bool {
+    let rel = normalize_rel(rel);
+    if rel.is_empty() {
+        return false;
+    }
+    let mut rules = Vec::new();
+    let root_rules = IgnoreRules::from_lines(&read_gitignore(root));
+    if !root_rules.is_empty() {
+        rules.push((String::new(), root_rules));
+    }
+    let mut dir = root.to_path_buf();
+    let mut prefix = String::new();
+    let segments: Vec<&str> = rel.split('/').collect();
+    for seg in segments.iter().take(segments.len().saturating_sub(1)) {
+        dir.push(seg);
+        prefix = if prefix.is_empty() {
+            (*seg).to_string()
+        } else {
+            format!("{prefix}/{seg}")
+        };
+        let nested = IgnoreRules::from_lines(&read_gitignore(&dir));
+        if !nested.is_empty() {
+            rules.push((prefix.clone(), nested));
+        }
+    }
+    is_gitignored(&rel, is_dir, &rules)
+}
+
 fn is_gitignored(rel: &str, is_dir: bool, rules: &[(String, IgnoreRules)]) -> bool {
     let mut ignored = false;
     for (base, set) in rules {

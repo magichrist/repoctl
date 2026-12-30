@@ -75,10 +75,7 @@ fn run_adapter_tasks(
             crate::model::TaskStatus::Failed | crate::model::TaskStatus::Cancelled => "[FAIL]",
             crate::model::TaskStatus::Skipped => "[SKIP]",
         };
-        emit(
-            format!("{marker} {}", crate::report::compact_label(&result.label)),
-            false,
-        );
+        emit(format!("{marker} {}", result.label), false);
     })
 }
 

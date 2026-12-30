@@ -373,7 +373,9 @@ pub(crate) fn walk_files(root: &Path, config: &Config) -> Vec<(String, PathBuf)>
             }
             let abs = entry.path();
             let rel = crate::model::normalize_relative(root, &abs);
-            if is_excluded_rel(&rel, config) {
+            if is_excluded_rel(&rel, config)
+                || crate::project::scanner::is_gitignored_path(root, &rel, file_type.is_dir())
+            {
                 continue;
             }
             if file_type.is_dir() {

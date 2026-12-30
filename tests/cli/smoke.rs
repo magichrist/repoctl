@@ -171,7 +171,18 @@ fn init_creates_all_files_and_preserves_existing() {
     assert!(ratchet.contains("steps.verify.outputs.has_report"));
     assert!(ratchet.contains("repoctl verify --format json"));
     assert!(!ratchet.contains("GITHUB_TOKEN"));
-    assert!(ratchet.contains("cargo install --git"));
+    assert!(ratchet.contains("gh release download --repo magichrist/repoctl"));
+    assert!(ratchet.contains("repoctl-*-${target}.tar.gz.sha256"));
+    assert!(ratchet.contains("sha256sum --check"));
+    assert!(ci.contains("gh release download --repo magichrist/repoctl"));
+
+    // Hooks remain strictly optional; generated instructions and CI never mandate them.
+    let skill = std::fs::read_to_string(root.join(".agents/Skill.md")).unwrap();
+    assert!(skill.contains("not required"));
+    let agents = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    assert!(!agents.contains("hooks install"));
+    assert!(!ci.contains("hooks install"));
+    assert!(!ratchet.contains("hooks install"));
 
     let invariants = std::fs::read_to_string(root.join("docs/invariants.md")).unwrap();
     assert!(invariants.contains("- forbid "));

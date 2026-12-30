@@ -330,7 +330,7 @@ pub(crate) fn write_agents_skill_md(ctx: &InitContext<'_>) -> Result<String> {
         "- `repoctl commit-gate -m <msg> [--commit]` — validate pending changes; `--commit` creates the commit only when every check passes".to_string(),
         "- `repoctl kaizen [--refresh|--prune-fixed|--explain <fp>]` — quality/hygiene ratchet".to_string(),
         "- `repoctl agent [--validate|--report]` — agent context packet".to_string(),
-        "- `repoctl hooks install|status|uninstall` — opt-in local Git hooks".to_string(),
+        "- `repoctl hooks install|status|uninstall` — optional local Git hooks (not required; `commit-gate` and CI are authoritative)".to_string(),
         "- `repoctl release` — release readiness (no publish)".to_string(),
         String::new(),
         "## Workflow".to_string(),
@@ -499,13 +499,39 @@ pub(crate) fn write_changelog_md(ctx: &InitContext<'_>) -> Result<String> {
 
 const INSTALL_REPOCTL: &str = r#"      - name: Install repoctl
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if command -v repoctl >/dev/null 2>&1; then
             echo "repoctl already on PATH"
-          elif [ -f Cargo.toml ] && grep -q '^name = "repoctl"' Cargo.toml; then
+            exit 0
+          fi
+          if [ -f Cargo.toml ] && grep -q '^name = "repoctl"' Cargo.toml; then
             cargo build --release --bin repoctl
             echo "$(pwd)/target/release" >> "$GITHUB_PATH"
+            exit 0
+          fi
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64)  target="x86_64-unknown-linux-gnu" ;;
+            Linux-aarch64) target="aarch64-unknown-linux-gnu" ;;
+            Darwin-x86_64) target="x86_64-apple-darwin" ;;
+            Darwin-arm64)  target="aarch64-apple-darwin" ;;
+            *) echo "Unsupported platform: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+          esac
+          if gh release download --repo magichrist/repoctl \
+              --pattern "repoctl-*-${target}.tar.gz" \
+              --pattern "repoctl-*-${target}.tar.gz.sha256"; then
+            archive=$(ls repoctl-*-"${target}".tar.gz | head -n 1)
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum --check "${archive}.sha256"
+            else
+              shasum -a 256 --check "${archive}.sha256"
+            fi
+            mkdir -p "$RUNNER_TEMP/repoctl-bin"
+            tar -xzf "$archive" -C "$RUNNER_TEMP/repoctl-bin"
+            echo "$RUNNER_TEMP/repoctl-bin" >> "$GITHUB_PATH"
           else
+            echo "No release binary for ${target}; falling back to building repoctl from source"
             cargo install --git https://github.com/magichrist/repoctl.git --locked
           fi
 "#;

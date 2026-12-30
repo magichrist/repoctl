@@ -35,7 +35,7 @@ pub fn render_run(
                     TaskStatus::Failed | TaskStatus::Cancelled => "[FAIL]",
                     TaskStatus::Skipped => "[SKIP]",
                 };
-                out.push_str(&format!("{marker} {}\n", compact_label(&task.label)));
+                out.push_str(&format!("{marker} {}\n", task.label));
                 if verbose {
                     if let Some(command) = &task.command {
                         out.push_str(&format!("  command: {}\n", command.join(" ")));
@@ -443,12 +443,6 @@ fn compact_phrase(line: &str) -> String {
         }
     }
     line.to_string()
-}
-
-/// Shorten task labels for terminal output by dropping package/path suffixes;
-/// full labels remain in JSON/SARIF.
-pub fn compact_label(label: &str) -> &str {
-    label.split(" (").next().unwrap_or(label).trim()
 }
 
 fn format_diagnostic_line(out: &mut String, diag: &Diagnostic, verbose: bool, no_color: bool) {

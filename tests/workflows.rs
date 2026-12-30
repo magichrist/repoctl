@@ -78,7 +78,7 @@ fn ci_pins_toolchain_uses_cargo_checks_and_bounds_all_jobs() {
 }
 
 #[test]
-fn release_builds_arm64_and_documents_commits() {
+fn release_builds_linux_and_arm64_and_documents_commits() {
     let (_, yaml) = workflow("release.yml");
     assert_eq!(yaml["on"]["push"]["tags"][0].as_str(), Some("v*"));
     assert_eq!(yaml["permissions"]["contents"].as_str(), Some("write"));
@@ -97,7 +97,11 @@ fn release_builds_arm64_and_documents_commits() {
         .collect();
     assert_eq!(
         targets,
-        vec!["aarch64-unknown-linux-gnu", "aarch64-apple-darwin"]
+        vec![
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "aarch64-apple-darwin"
+        ]
     );
     let scripts: Vec<&str> = yaml["jobs"]
         .as_mapping()
@@ -120,4 +124,18 @@ fn release_builds_arm64_and_documents_commits() {
             .any(|s| s.contains("git log") && s.contains("CHANGELOG.md")),
         "release notes must list commits and changelog entries"
     );
+}
+
+#[test]
+fn ci_template_installs_repoctl_from_release_assets() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/ci/repoctl.yml");
+    let text = std::fs::read_to_string(path).unwrap();
+    let yaml: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    assert_eq!(yaml["name"], "repoctl");
+    assert_eq!(
+        text.matches("gh release download --repo magichrist/repoctl")
+            .count(),
+        3
+    );
+    assert!(!text.contains("cargo install repoctl --locked"));
 }
